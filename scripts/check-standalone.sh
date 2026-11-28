@@ -4,6 +4,10 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 previous=${1:-}
 restore=${2:-false}
+if [[ "$previous" == fresh ]]; then
+  previous=
+fi
+
 if [[ -n "$previous" ]]; then
   if [[ ! "$previous" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$previous" HEAD; then
     echo "Use the full commit ID of a previous public revision in this checkout's history." >&2

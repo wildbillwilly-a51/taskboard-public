@@ -51,6 +51,8 @@ if (mode === "unit") {
   const suites = [
     ["folio-db", "FOLIO_DB_TEST"],
     ["folio-privacy-db", "FOLIO_DB_TEST"],
+    ["folio-recovery-db", "FOLIO_DB_TEST"],
+    ["folio-space-delete-db", "FOLIO_DB_TEST"],
     ["public-task-share-db", "TASKBOARD_PUBLIC_SHARE_DB_TEST"],
     ["public-task-work-db", "TASKBOARD_PUBLIC_WORK_DB_TEST"],
   ];

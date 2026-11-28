@@ -25,9 +25,11 @@ export function FeatureDialog({
     dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.setAttribute("autofocus", "");
     dialog.showModal();
     return () => {
-      const ownedFocus = dialog.contains(document.activeElement);
+      const active = document.activeElement;
+      // A touch on the backdrop can move focus to the document before dismissal.
+      const restoreFocus = dialog.contains(active) || (returnFocus && active === document.body);
       dialog.close();
-      if (ownedFocus && previous instanceof HTMLElement && previous.isConnected) {
+      if (restoreFocus && previous instanceof HTMLElement && previous.isConnected) {
         previous.focus({ preventScroll: true });
       }
     };

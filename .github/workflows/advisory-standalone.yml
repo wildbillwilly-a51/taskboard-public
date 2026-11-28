@@ -41,9 +41,9 @@ on:
   workflow_dispatch:
     inputs:
       previous_revision:
-        description: Previous public commit SHA for an upgrade check. Leave empty for a fresh install.
+        description: Use a previous public commit SHA for upgrade or fresh for a fresh install.
         type: string
-        default: '3936de45087a609b81a6ee8d9ecc2bab49d6df6b'
+        default: 'fresh'
       restore:
         description: Also restore a backup into empty volumes.
         type: boolean

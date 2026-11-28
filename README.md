@@ -13,14 +13,15 @@ first-run setup and persistent storage.
 
 For beta testing, check out the `v0.1.0-beta.1` tag before following the install
 guide. Start with a fresh database and disposable test data. Try local accounts,
-team access, boards, attachments, and Folio. A Folio note shared outside Personal
-can be read and edited by everyone signed in to that installation.
+team access, boards, attachments, and Folio. Everyone signed in can read and edit
+notes created in Home or Unconnected and Personal notes explicitly shared
+outside Personal.
 
 Keep the local administrator password in a password manager. Local password
-reset and change are unavailable. OpenID Connect is optional and has been tested
-with a synthetic provider. Public guest links and web push are disabled in the
-standalone setup. Back up the database, uploads, and environment file before
-changing revisions.
+reset and change are unavailable. This beta focuses on local sign-in. OpenID
+Connect is optional and outside the automated checks. The standalone setup
+disables public guest links and web push. Back up the database, uploads, and
+environment file before changing revisions.
 
 Report installation or behavior problems through [GitHub Issues](https://github.com/wildbillwilly-a51/taskboard-public/issues).
 Include the tag, platform, and expected and observed behavior. Use synthetic
@@ -48,7 +49,7 @@ with `node scripts/check-tests.mjs unit`. For the PostgreSQL checks, set
 Changes to the container, migrations, or core standalone routes also run a fresh
 Compose smoke test. Use **Advisory standalone checks → Run workflow** in GitHub
 Actions to test the selected branch against a previous public commit. Use the
-full commit SHA of the previous public release, or clear it for a fresh install.
+full commit SHA of the previous public release, or enter `fresh` for a fresh install.
 Select **Also restore a backup into empty volumes** to check the documented
 restore with synthetic data and compare PostgreSQL function permissions. On
 Linux with Docker Compose and Node.js 22, the same check runs through
