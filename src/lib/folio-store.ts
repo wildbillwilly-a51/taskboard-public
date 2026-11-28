@@ -54,6 +54,7 @@ import {
   visibleFolioSpaces,
 } from "@/lib/folio-store-access";
 import {
+  deriveFolioPlacement,
   maxFolioSpaceDepth,
   maxFolioSpaceSelection,
   normalizeFolioSpaceTitle,
@@ -82,6 +83,14 @@ const reader = (client: PoolClient, actor: Actor) => {
   return async (id: string) =>
     Boolean((await getBoardAccess(client, actor, id, cache))?.canRead);
 };
+function lockFolioHierarchyForPlacement(client: PoolClient) {
+  return client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('folio-hierarchy',0))");
+}
+
+function folioSpaceChanged() {
+  return new WikiRuleError("folio_space_changed", "This space changed. Reopen it and try again.", 409);
+}
+
 const uuid = (id: string) => {
   if (!isUuid(id)) throw invalid("A valid resource ID is required.");
 };
@@ -140,11 +149,13 @@ export async function changeFolioConnection(
   noteId: string,
   spaceId: string,
   add: boolean,
+  options: { expectedKind?: FolioSpaceKind; confirmAudience?: "public" } = {},
 ) {
   uuid(noteId);
   uuid(spaceId);
   const actor = requireActor(user);
   return withTransaction(async (client) => {
+    await lockFolioHierarchyForPlacement(client);
     const { row } = await requireNote(
       client,
       actor,
@@ -164,7 +175,19 @@ export async function changeFolioConnection(
       throw invalid(
         "Use Favorites to keep a shortcut to another person's note.",
       );
+    if (options.expectedKind && options.expectedKind !== space.kind) throw folioSpaceChanged();
     if (add && space.inactive) throw invalid("Choose an active space.");
+    const active = (await client.query<{ space_id: string; kind: FolioSpaceKind }>(
+      "SELECT space_id, kind FROM folio_active_connections WHERE note_id=$1",
+      [noteId],
+    )).rows;
+    const before = deriveFolioPlacement(active).audience;
+    const after = deriveFolioPlacement(add
+      ? [...active, space]
+      : active.filter(connection => connection.space_id !== space.id)).audience;
+    if (before === "personal" && after === "public" && options.confirmAudience !== "public") {
+      return { note: null, unavailable: false, confirmAudience: "public" as const };
+    }
     if (add)
       await client.query(
         `INSERT INTO folio_connections(note_id,space_id,created_by_user_id)
@@ -186,10 +209,11 @@ export async function changeFolioConnection(
       return {
         note: await loadNoteDetail(client, actor, noteId, new Map()),
         unavailable: false,
+        confirmAudience: null,
       };
     } catch (error) {
       if (error instanceof NotesNotFoundError)
-        return { note: null, unavailable: true };
+        return { note: null, unavailable: true, confirmAudience: null };
       throw error;
     }
   });
@@ -228,12 +252,10 @@ export async function setFolioFavorite(
 
 export async function createFolioNote(
   user: TaskboardUserIdentity,
-  input: { title?: unknown; content?: unknown } = {},
+  input: { title?: unknown; content?: unknown; personalSpaceId?: string } = {},
 ) {
-  if (Object.keys(input).some((k) => !["title", "content"].includes(k)))
-    throw invalid(
-      "New notes start in Unconnected. Add connections explicitly after creation.",
-    );
+  if (Object.keys(input).some((k) => !["title", "content", "personalSpaceId"].includes(k)))
+    throw invalid("Unsupported Folio note fields.");
   const actor = requireActor(user),
     title = normalizeNoteTitle(input.title);
   const content =
@@ -241,7 +263,12 @@ export async function createFolioNote(
       ? { ...emptyNoteContent, formatVersion: 2 }
       : normalizeNoteContent(input.content);
   return withTransaction(async (client) => {
-    const id = await insertFolioDocument(client, actor, title, content);
+    if (input.personalSpaceId !== undefined) {
+      await lockFolioHierarchyForPlacement(client);
+      const space = await requireFolioSpace(client, actor, input.personalSpaceId, reader(client, actor));
+      if (space.kind !== "personal" || space.inactive) throw folioSpaceChanged();
+    }
+    const id = await insertFolioDocument(client, actor, title, content, input.personalSpaceId);
     return loadNoteDetail(client, actor, id, new Map());
   });
 }
@@ -286,6 +313,7 @@ type FolioSpaceChange = {
   archived?: boolean;
   remove?: boolean;
   share?: boolean;
+  confirmAudience?: "public";
 };
 
 export function manageFolioSpace(user: TaskboardUserIdentity, id: string, input: FolioSpaceChange) {
@@ -324,6 +352,20 @@ export async function manageFolioSpaces(
         throw invalid("Personal spaces stay active. Archive individual notes instead.");
       return space;
     });
+    if (input.remove && input.confirmAudience !== "public" && selected.some(space => space.kind === "personal")) {
+      const { rowCount } = await client.query(
+        `SELECT 1 FROM folio_active_connections
+        WHERE note_id IN (
+          SELECT note_id FROM folio_active_connections WHERE space_id=ANY($1::uuid[]) AND kind='personal'
+        )
+        GROUP BY note_id
+        HAVING bool_and(kind='personal' AND space_id=ANY($1::uuid[]))
+        LIMIT 1`,
+        [[...selectedIds]],
+      );
+      if (rowCount) throw new WikiRuleError("folio_audience_confirmation_required",
+        "Deleting these spaces would make Personal notes visible to everyone signed in to Taskboard.", 409);
+    }
     const [space] = selected;
     if (space.legacyNotebookId) {
       const notebook = (await client.query<{id:string;parent_notebook_id:string|null}>(

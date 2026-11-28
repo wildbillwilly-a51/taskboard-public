@@ -109,7 +109,7 @@ export function FolioBulkSpaceForm({
       if (disabled) return;
       if (action === "move" && location !== undefined) onSubmit(ids, { parentId: location, share: sharing });
       if (action === "archive") onSubmit(ids, { archived: true });
-      if (action === "delete") onSubmit(ids, { remove: true });
+      if (action === "delete") onSubmit(ids, { remove: true, confirmAudience: "public" });
     }}>
       <label>
         Find spaces

@@ -57,6 +57,9 @@ export async function POST(request: NextRequest) {
       passwordHash: await hashLocalPassword(password),
     });
 
+    if (!user) {
+      return NextResponse.json({ error: "Reserved local admin setup is already complete." }, { status: 409 });
+    }
     if (!user.id) {
       throw new Error("Reserved local admin setup did not return a user id.");
     }

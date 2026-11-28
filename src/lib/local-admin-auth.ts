@@ -66,7 +66,7 @@ export async function authenticateReservedLocalAdmin(args: {
   }
 
   const passwordHash = await hashLocalPassword(args.password);
-  await setReservedLocalAdminPasswordHash(admin.id, passwordHash);
+  if (!await setReservedLocalAdminPasswordHash(admin.id, passwordHash)) return null;
   clearLocalLoginAttempts(admin.id);
 
   return identityFromAdminRecord({

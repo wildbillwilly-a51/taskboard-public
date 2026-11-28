@@ -24,11 +24,30 @@ assert.equal(health.schemaReady, true, "The required database schema must be rea
 assert.equal(health.schemaLevel, health.requiredSchemaLevel, "All required migrations must be applied.");
 
 let fixture;
+let adminName = admin;
 if (mode === "seed") {
   assert.equal((await json("/api/auth/setup")).required, true, "First-run setup must be available.");
-  await json("/api/auth/setup", { data: { username: admin, displayName: "Release Check Admin", password } });
+  if (process.env.TASKBOARD_CHECK_FIRST_RUN === "true") {
+    const claims = [
+      { username: admin, displayName: "Release Check Admin", password },
+      { username: admin + "-alternate", displayName: "Alternate Setup", password },
+    ];
+    const responses = await Promise.all(claims.map(data => request("/api/auth/setup", {
+      data, expected: [200, 409],
+    })));
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 409],
+      "Exactly one first-run claim may succeed.");
+    const winner = responses.findIndex(response => response.status === 200);
+    adminName = claims[winner].username;
+    assert.ok(responses[winner].headers.getSetCookie().length, "The winning claim must receive a session.");
+    assert.equal(responses[1 - winner].headers.getSetCookie().length, 0, "The losing claim must stay signed out.");
+    await Promise.all(responses.map(response => response.body?.cancel()));
+    console.log("Verified the one-time admin claim and session boundary.");
+  } else {
+    await json("/api/auth/setup", { data: { username: admin, displayName: "Release Check Admin", password } });
+  }
   assert.equal((await json("/api/auth/setup")).required, false, "Setup must record the administrator.");
-  const cookie = await signIn(admin);
+  const cookie = await signIn(adminName);
   await json("/api/admin/users", {
     cookie,
     data: { username: outsider, email: "release-check@example.test", displayName: "Release Check Outsider", password },
@@ -53,13 +72,14 @@ if (mode === "seed") {
   const uploaded = await json(taskPath + "/attachments", { cookie, form });
   const file = findTask(uploaded.board, taskId).attachments.find((item) => item.originalName === filename);
   assert.ok(file?.id, "The upload must appear on the task.");
-  fixture = { boardId, taskId, fileId: file.id, schemaLevel: health.schemaLevel };
+  fixture = { boardId, taskId, fileId: file.id, schemaLevel: health.schemaLevel, adminName };
   await writeFile(fixturePath, JSON.stringify(fixture), { mode: 0o600 });
 } else {
   fixture = JSON.parse(await readFile(fixturePath, "utf8"));
+  adminName = fixture.adminName ?? admin;
 }
 
-const cookie = await signIn(admin);
+const cookie = await signIn(adminName);
 const boardPath = "/api/board?boardId=" + fixture.boardId;
 const { board } = await json(boardPath, { cookie });
 assert.equal(board.id, fixture.boardId, "The same board must remain accessible.");

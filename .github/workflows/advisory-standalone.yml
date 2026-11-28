@@ -17,6 +17,7 @@ on:
       - src/app/api/auth/**
       - src/app/api/admin/users/**
       - src/app/api/board/**
+      - src/app/api/folio/**
       - src/app/api/health/**
       - src/app/api/tasks/**
       - src/app/api/teams/**
@@ -27,6 +28,7 @@ on:
       - src/lib/board-access.ts
       - src/lib/board-route.ts
       - src/lib/db.ts
+      - src/lib/folio-store.ts
       - src/lib/local-*.ts
       - src/lib/public-task-share-content.ts
       - src/lib/schema-*.ts

@@ -67,7 +67,7 @@ test(
       const doc = await createFolioNote(owner);
       assert.equal(doc.folio?.unconnected,true);
       await changeFolioConnection(owner,doc.id,personal,true);
-      await changeFolioConnection(owner,doc.id,first.id,true);
+      await changeFolioConnection(owner,doc.id,first.id,true,{confirmAudience:"public"});
       await Promise.all([
         changeFolioConnection(owner, doc.id, second.id, true),
         changeFolioConnection(other, doc.id, first.id, false),
@@ -178,7 +178,7 @@ test(
         "last public space removal leaves hidden Personal access intact",
       );
       assert.equal((await getNote(owner, doc.id)).folio?.audience, "personal");
-      await changeFolioConnection(owner, doc.id, personal, false);
+      await changeFolioConnection(owner, doc.id, personal, false, { confirmAudience: "public" });
       assert.equal(
         (await getNote(other, doc.id)).folio?.unconnected,
         true,

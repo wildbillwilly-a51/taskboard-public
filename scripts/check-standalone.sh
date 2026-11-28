@@ -91,7 +91,7 @@ if [[ -n "$previous" ]]; then
 else
   echo "Checking a fresh standalone install."
   start_app
-  fixture seed
+  TASKBOARD_CHECK_FIRST_RUN=true fixture seed
 fi
 
 if [[ "$restore" == true ]]; then

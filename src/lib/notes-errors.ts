@@ -13,7 +13,7 @@ export class NoteConflictError extends Error {
 
 export type WikiRuleCode =
   | "invalid_folio_feature" | "invalid_share" | "sharing_disabled" | "share_key_missing" | "share_read_only" | "share_size" | "share_rate" | "invalid_content" | "invalid_save" | "mutation_conflict" | "invalid_file" | "file_limit"
-  | "invalid_folio_request" | "folio_connections_required" | "folio_space_action_required" | "folio_history_changed" | "folio_space_changed" | "note_format_unsupported"
+  | "invalid_folio_request" | "folio_connections_required" | "folio_space_action_required" | "folio_history_changed" | "folio_space_changed" | "folio_audience_confirmation_required" | "note_format_unsupported"
   | "invalid_wiki_request" | "wiki_team_board_required" | "wiki_read_only"
   | "wiki_not_found" | "wiki_home_conflict" | "wiki_home_change_forbidden"
   | "wiki_space_exists" | "wiki_slug_exists" | "wiki_space_not_empty"

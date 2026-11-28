@@ -7,6 +7,10 @@ import type { NoteSummary } from "@/lib/notes-model";
 import { folioConnectionLabel } from "./folio-navigation";
 
 export type FolioSpaceKind = "personal" | "shared" | "board" | "task";
+export function isFolioSpaceKind(value: unknown): value is FolioSpaceKind {
+  return value === "personal" || value === "shared" || value === "board" || value === "task";
+}
+
 export const FOLIO_REVISION_SCOPE = "00000000-0000-4000-8000-000000000014";
 export type FolioAudience = "public" | "personal";
 export type FolioPageState = {
@@ -44,7 +48,7 @@ export const maxFolioSpaceSelection = 500;
 export type FolioSpaceBatchChange =
   | { parentId: string | null; share?: boolean }
   | { archived: true }
-  | { remove: true };
+  | { remove: true; confirmAudience?: "public" };
 
 export type FolioConnection = Pick<
   FolioSpace,

@@ -57,6 +57,7 @@ import {
   isNoteUnavailableError,
 } from "@/lib/notes-client";
 import {
+  changeFolioPlacementRequest,
   fetchFolioLibrary,
   fetchFolioNotes,
   folioRequest,
@@ -91,6 +92,7 @@ import { useNotesUiPrefs, updateNotesUiPrefs } from "./notes-ui-prefs";
 import { copyNoteBlockIds, noteOutline, sectionHref } from "@/lib/note-outline";
 import {FolioPeople} from './folio-people';
 import {FolioNoteTools} from './folio-note-tools';
+import { FolioPlacementConfirm, type FolioPlacementConfirmation } from "./folio-placement-confirm";
 import {FolioCreateDialog} from './folio-create-dialog';
 import {FolioDiscoveryDialog} from './folio-discovery-dialog';
 import { FolioBulkSpaceForm, FolioShareNotice, FolioSpaceLocation } from "./folio-space-management";
@@ -249,6 +251,7 @@ export function FolioWorkspace({
     ...defaultFolioNavigation,
     expanded: [],
   });
+  const [placementConfirmation, setPlacementConfirmation] = useState<FolioPlacementConfirmation | null>(null);
   const [ready, setReady] = useState(false),
     [spaces, setSpaces] = useState<FolioSpace[]>([]),
     [notes, setNotes] = useState<NoteSummary[]>([]);
@@ -472,11 +475,12 @@ export function FolioWorkspace({
     setAdoptionTarget(null);
     if (current.current && isNewNoteDraftId(current.current.id))
       drafts.leaveNewNote(current.current.id);
-    // New note always starts in Unconnected. Placement is an explicit choice.
-    const targets: FolioSpace[] = [];
-    const id = startNewNote({
-      kind: "folio",
-    });
+    const view = nav.view;
+    const personalSpace = view.kind === "space"
+      ? spaces.find(space => space.id === view.spaceId && space.kind === "personal" && !space.archived)
+      : undefined;
+    const targets = personalSpace ? [personalSpace] : [];
+    const id = startNewNote({ kind: "folio", personalSpaceId: personalSpace?.id });
     selection.current++;
     setNote(emptyDraft(id, viewerId, targets));
     setNav((n) => ({ ...n, noteId: id, editing: true }));
@@ -549,7 +553,10 @@ export function FolioWorkspace({
           if (isNewNoteDraftId(restored.noteId)) {
             const snapshot = drafts.newNoteSnapshot(restored.noteId);
             if (snapshot) {
-              const targets: FolioSpace[] = [];
+              const draftTarget = snapshot.target;
+              const targets = "kind" in draftTarget && draftTarget.kind === "folio"
+                ? library.spaces.filter(space => space.id === draftTarget.personalSpaceId && space.kind === "personal")
+                : [];
               setNote({
                 ...emptyDraft(restored.noteId, viewerId, targets),
                 title: snapshot.typed.title ?? "",
@@ -981,18 +988,23 @@ export function FolioWorkspace({
     });
     return url;
   };
-  const connect = async (targetId: string, add: boolean) => {
+  const connect = (space: Pick<FolioSpace, "id" | "kind" | "title">, add: boolean, trigger: HTMLElement) => {
     const target = picker ?? note;
     if (!target) return;
     if (target.legacy && add) {
       setPicker(null);
-      setAdoptionTarget({ spaceId: targetId, note: target });
+      setAdoptionTarget({ spaceId: space.id, note: target });
       return;
     }
-    return run(async () => {
+    const apply = (confirmAudience?: "public") => run(async () => {
       const operation = async (id: string) => {
-        const result = await folioRequest<{note: NoteDetail | null; unavailable: boolean}>(
-          {}, { action: "connect", noteId: id, spaceId: targetId, add });
+        const result = await changeFolioPlacementRequest(id, space.id, add, space.kind, confirmAudience);
+        if (result.confirmAudience === "public") {
+          setPlacementConfirmation({
+            add, location: space.title, trigger, commit: () => { void apply("public"); },
+          });
+          return;
+        }
         if (result.unavailable) {
           drafts.suspend(id);
           if (current.current?.id === id) {
@@ -1009,6 +1021,7 @@ export function FolioWorkspace({
       if (isNewNoteDraftId(target.id)) await noteAction(operation);
       else await targetNoteAction(target, fresh => operation(fresh.id));
     });
+    void apply();
   };
   const loadBoardTasks = (target: FolioSpace) => {
     if (target.kind !== "board" || !target.boardId) return;
@@ -1238,10 +1251,10 @@ export function FolioWorkspace({
     // confirmation portal, then restore its unsaved fields if deletion cancels.
     if (form) setSpaceForm(null);
     const accepted = await confirm({title:"Delete space?",
-      body:`Delete “${target.title}” and its space page permanently, including the page’s attachments. Notes keep their other spaces or go to Unconnected.${target.legacyNotebookId ? " Older notebook notes move up within Personal." : ""} Subspaces move up one level.`,
+      body:`Delete “${target.title}” and its space page permanently, including the page’s attachments. Notes without an active space go to Unconnected, where everyone signed in to Taskboard can see them.${target.legacyNotebookId ? " Older notebook notes move up within Personal." : ""} Subspaces move up one level.`,
       confirmLabel:"Delete space",tone:"danger"});
     if (!accepted) { if (form) setSpaceForm(form); return; }
-    if (!(await manageSpace(target,{remove:true})) && form) setSpaceForm(form);
+    if (!(await manageSpace(target,{remove:true,confirmAudience:"public"})) && form) setSpaceForm(form);
   };
   const spaceMenuActions = (target: FolioSpace): ContextMenuAction[] => {
     const items: ContextMenuAction[] = [
@@ -1956,7 +1969,7 @@ export function FolioWorkspace({
                             <button
                               aria-label={`Disconnect ${folioConnectionLabel(c, viewerId)}`}
                               disabled={busy}
-                              onClick={() => void connect(c.id, false)}
+                              onClick={event => connect(c, false, event.currentTarget)}
                             >
                               <X size={12} />
                             </button>
@@ -2273,9 +2286,9 @@ export function FolioWorkspace({
           selected={picker.folio?.connections.map((c) => c.id) ?? []}
           disabled={busy}
           onClose={() => setPicker(null)}
-          onSelect={(id) => void connect(id, true)}
+          onSelect={(space, trigger) => connect(space, true, trigger)}
           errorMessage={error}
-          onDisconnect={(id) => void connect(id, false)}
+          onDisconnect={(space, trigger) => connect(space, false, trigger)}
           onSpaces={(targets) =>
             setSpaces((old) => [
               ...old.filter((s) => !targets.some((t) => s.id === t.id)),
@@ -2283,6 +2296,9 @@ export function FolioWorkspace({
             ])
           }
         />
+      ) : null}
+      {placementConfirmation ? (
+        <FolioPlacementConfirm confirmation={placementConfirmation} onClose={() => setPlacementConfirmation(null)} />
       ) : null}
       {information && note?.id === information.noteId ? <FolioDialog title={page ? "Space information" : "Note information"} returnFocus={information.trigger} onClose={() => setInformation(null)}>
         <p>Created {date(note.createdAt)} · {note.ownerDisplayName ?? "Someone"}</p>
@@ -2508,8 +2524,8 @@ function ConnectionPicker({
   selected: string[];
   disabled: boolean;
   onClose: () => void;
-  onSelect: (id: string) => void;
-  onDisconnect: (id: string) => void;
+  onSelect: (space: FolioSpace, trigger: HTMLElement) => void;
+  onDisconnect: (space: FolioSpace, trigger: HTMLElement) => void;
   errorMessage?: string;
   onSpaces: (s: FolioSpace[]) => void;
 }) {
@@ -2572,15 +2588,6 @@ function ConnectionPicker({
               ? s.title.toLocaleLowerCase().includes(q.toLocaleLowerCase())
               : s.parentId === parent),
         );
-  const choose = (id: string) => {
-    onSelect(id);
-    if (q.trim()) {
-      setQ("");
-      setTasks([]);
-      setHasMore(false);
-      setLoading(Boolean(parentBoard));
-    }
-  };
   return (
     <FolioDialog title="Connect to" onClose={onClose} returnFocus={returnFocus}>
       <p>Connect this note to a space, board, or task.</p>
@@ -2593,7 +2600,7 @@ function ConnectionPicker({
               <button
                 disabled={disabled}
                 aria-label={`Disconnect ${folioConnectionLabel(s, viewerId)}`}
-                onClick={() => onDisconnect(id)}
+                onClick={event => onDisconnect(s, event.currentTarget)}
               >
                 <X size={12} />
               </button>
@@ -2646,7 +2653,7 @@ function ConnectionPicker({
               const first = rows.find((s) => !selected.includes(s.id));
               if (first) {
                 e.preventDefault();
-                choose(first.id);
+                onSelect(first, e.currentTarget);
               }
             }
           }}
@@ -2670,7 +2677,7 @@ function ConnectionPicker({
           <button
             className="ui-button ed-button"
             disabled={disabled || selected.includes(target.id)}
-            onClick={() => choose(target.id)}
+            onClick={event => onSelect(target, event.currentTarget)}
           >
             {selected.includes(target.id) ? "Connected" : "Connect here"}
           </button>
@@ -2705,7 +2712,7 @@ function ConnectionPicker({
             <button
               className="ui-button ed-button"
               disabled={disabled || selected.includes(s.id)}
-              onClick={() => choose(s.id)}
+              onClick={event => onSelect(s, event.currentTarget)}
             >
               {selected.includes(s.id) ? "Connected" : "Connect"}
             </button>

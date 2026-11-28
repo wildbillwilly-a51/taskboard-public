@@ -1,4 +1,4 @@
-import type { FolioListing, FolioSpace, FolioView } from "./folio-model";
+import type { FolioListing, FolioSpace, FolioSpaceKind, FolioView } from "./folio-model";
 import type { NoteDetail } from "./notes-model";
 import { NoteRequestError, NoteSaveConflictError } from "./notes-client";
 export async function folioRequest<T>(
@@ -54,5 +54,19 @@ export const fetchFolioNotes = (
     undefined,
     signal,
   );
-export const createFolioNoteRequest = async () =>
-  (await folioRequest<{ note: NoteDetail }>({}, { action: "createNote" })).note;
+export const createFolioNoteRequest = async (personalSpaceId?: string) =>
+  (await folioRequest<{ note: NoteDetail }>({}, { action: "createNote", personalSpaceId })).note;
+
+export function changeFolioPlacementRequest(
+  noteId: string,
+  spaceId: string,
+  add: boolean,
+  expectedKind: FolioSpaceKind,
+  confirmAudience?: "public",
+) {
+  return folioRequest<
+    | { note: null; unavailable: false; confirmAudience: "public" }
+    | { note: NoteDetail; unavailable: false; confirmAudience: null }
+    | { note: null; unavailable: true; confirmAudience: null }
+  >({}, { action: "connect", noteId, spaceId, add, expectedKind, confirmAudience });
+}

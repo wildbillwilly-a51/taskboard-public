@@ -299,7 +299,7 @@ function latestOf(noteId: string) {
 // the tab warns while a draft's text or a create is not saved. A draft id is
 // never sent to the server.
 
-export type NewNoteTarget = CreateNoteRequest | { kind: "wiki"; spaceId: string } | { kind:"folio" };
+export type NewNoteTarget = CreateNoteRequest | { kind: "wiki"; spaceId: string } | { kind: "folio"; personalSpaceId?: string };
 type NewNoteDraft = {
   target: NewNoteTarget;
   // Title and body typed before the note existed.
@@ -336,7 +336,7 @@ function createNewNote(draftId: string): Promise<NoteDetail | null> {
     const target = draft.target;
     const creating = "kind" in target && target.kind === "wiki"
       ? createWikiPageRequest(target.spaceId, {}) : "kind" in target && target.kind === "folio"
-      ? createFolioNoteRequest() : createNoteRequest(target as CreateNoteRequest);
+      ? createFolioNoteRequest(target.personalSpaceId) : createNoteRequest(target as CreateNoteRequest);
     draft.creating = creating.then(
       (created) => {
         register(created);

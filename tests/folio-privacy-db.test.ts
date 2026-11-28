@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { getPool } from "../src/lib/db";
 import { NotesNotFoundError, createNote, getNote, getNoteAttachmentDownload, updateNote } from "../src/lib/notes-store";
-import { browseFolioTasks, changeFolioConnection, createFolioNote, folioHistory, getFolioHistoryVersion, getFolioLibrary, listFolioNotes, searchFolioTargets } from "../src/lib/folio-store";
+import { browseFolioTasks, changeFolioConnection, createFolioNote, createFolioSpace, folioHistory, getFolioHistoryVersion, getFolioLibrary, listFolioNotes, manageFolioSpaces, searchFolioTargets } from "../src/lib/folio-store";
 import { BoardAccessError } from "../src/lib/board-access";
 import { addPersonalBoardMember, getBoardPrivacySettings, getBoardStateFromDatabase, listPersonalBoardMemberCandidates, listPersonalBoardMembers, updateBoardPrivacySettings } from "../src/lib/taskboard-store";
 import type { TaskboardUserIdentity } from "../src/lib/taskboard-request";
@@ -26,14 +26,40 @@ test("administration is separate from board grants and Personal note access", { 
     await pool.query("INSERT INTO tasks(id,board_id,title,status,sort_order) VALUES($1,$2,'Owner task','todo',1)", [taskId,boardId]);
     const legacy = await createNote(owner, { title: "Owner personal note" });
     const library = await getFolioLibrary(owner);
-    const personal = await createFolioNote(owner);
-    await changeFolioConnection(owner,personal.id,library.rootSpaceId,true);
+    const personal = await createFolioNote(owner, { personalSpaceId: library.rootSpaceId });
+    assert.equal(personal.folio?.audience, "personal");
     const publicNote = await createFolioNote(owner);
     const taskSpace = (await browseFolioTasks(owner,boardId)).spaces[0];
-    const mixed = await createFolioNote(owner);
-    await changeFolioConnection(owner,mixed.id,library.rootSpaceId,true);
-    await changeFolioConnection(owner,mixed.id,taskSpace.id,true);
+    const mixed = await createFolioNote(owner, { personalSpaceId: library.rootSpaceId });
     const hidden = (e: unknown) => e instanceof NotesNotFoundError;
+    const taskConsent = await changeFolioConnection(owner, mixed.id, taskSpace.id, true, { expectedKind: "task" });
+    assert.equal(taskConsent.confirmAudience, "public");
+    await assert.rejects(getNote(admin, mixed.id), hidden);
+    await assert.rejects(changeFolioConnection(owner, mixed.id, taskSpace.id, true, {
+      expectedKind: "shared", confirmAudience: "public",
+    }), { code: "folio_space_changed" });
+    await assert.rejects(getNote(admin, mixed.id), hidden);
+    await changeFolioConnection(owner, mixed.id, taskSpace.id, true, {
+      expectedKind: "task", confirmAudience: "public",
+    });
+
+    const shared = await createFolioSpace(owner, { title: "Consent test", parentId: null, personal: false });
+    const lastPersonal = await createFolioNote(owner, { personalSpaceId: library.rootSpaceId });
+    await assert.rejects(createFolioNote(owner, { personalSpaceId: shared.id }), { code: "folio_space_changed" });
+    assert.equal((await changeFolioConnection(owner, lastPersonal.id, shared.id, true)).confirmAudience, "public");
+    assert.equal((await changeFolioConnection(owner, lastPersonal.id, library.rootSpaceId, false)).confirmAudience, "public");
+    await assert.rejects(getNote(admin, lastPersonal.id), hidden);
+    await changeFolioConnection(owner, lastPersonal.id, library.rootSpaceId, false, { confirmAudience: "public" });
+    assert.equal((await getNote(admin, lastPersonal.id)).folio?.unconnected, true);
+
+    const onlyFolder = await createFolioSpace(owner, { title: "Personal test", parentId: library.rootSpaceId, personal: true });
+    const folderNote = await createFolioNote(owner, { personalSpaceId: onlyFolder.id });
+    await assert.rejects(manageFolioSpaces(owner, [onlyFolder.id, shared.id], { remove: true }), {
+      code: "folio_audience_confirmation_required",
+    });
+    await assert.rejects(getNote(admin, folderNote.id), hidden);
+    await manageFolioSpaces(owner, [onlyFolder.id, shared.id], { remove: true, confirmAudience: "public" });
+    assert.equal((await getNote(admin, folderNote.id)).folio?.unconnected, true);
     const absentBoard = (e: unknown) => e instanceof BoardAccessError && e.status === 404;
     await assert.rejects(getBoardStateFromDatabase(admin,{boardId}), (e: unknown) => e instanceof BoardAccessError && e.status === 403);
     assert.equal((await getFolioLibrary(admin)).spaces.some(s=>s.boardId===boardId),false);

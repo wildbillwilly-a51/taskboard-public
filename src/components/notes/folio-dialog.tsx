@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useModalOutsideDismiss } from "@/components/use-modal-outside-dismiss";
 import s from "./folio-features.module.css";
@@ -8,20 +8,31 @@ export function FeatureDialog({
   onClose,
   children,
   className,
+  returnFocus,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  returnFocus?: HTMLElement | null;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useModalOutsideDismiss(ref, onClose);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    ref.current?.showModal();
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const previous = returnFocus ?? document.activeElement;
+    dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.setAttribute("autofocus", "");
+    dialog.showModal();
     return () => {
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      const ownedFocus = dialog.contains(document.activeElement);
+      dialog.close();
+      if (ownedFocus && previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
     };
+    // The opening trigger belongs to this dialog instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <dialog
@@ -31,6 +42,7 @@ export function FeatureDialog({
       data-editor-scale="true"
       onCancel={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }}
     >

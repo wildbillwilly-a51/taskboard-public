@@ -16,7 +16,8 @@ import { getBlocksPlainText, maxNoteTitleLength, type NoteContentInput, type Not
 import { selectUploadedNoteFile } from "@/components/wiki/wiki-attachments";
 import { isNewNoteDraftId, useNoteDrafts } from "./use-note-drafts";
 import { useNoteFormatSupport, useWikiNoteAccess } from "./page-mention-access";
-import { fetchFolioNotes, folioRequest } from "@/lib/folio-client";
+import { changeFolioPlacementRequest, fetchFolioNotes, folioRequest } from "@/lib/folio-client";
+import { FolioPlacementConfirm, type FolioPlacementConfirmation } from "./folio-placement-confirm";
 
 const NoteEditor = dynamic(() => import("./note-editor"), { ssr: false, loading: () => <p className="work-muted">Loading editor…</p> });
 type Props = { taskId: string; boardId: string; bucketId: string | null; canEdit: boolean; enabled: boolean };
@@ -45,6 +46,7 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
   const [reload, setReload] = useState(0);
   const [listReload, setListReload] = useState(0);
   const [picking, setPicking] = useState(false);
+  const [placementConfirmation, setPlacementConfirmation] = useState<FolioPlacementConfirmation | null>(null);
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<NoteSummary[]>([]);
   const [searching, setSearching] = useState(false);
@@ -186,16 +188,38 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
     if (isNewNoteDraftId(id)) drafts.editNewNote(id, fields);
     else if (detail?.id === id && detail.canEdit) drafts.edit(id, detail.contentVersion, fields);
   };
-  const attach = async (id: string) => {
-    setBusy(true);setError("");
-    try {
-      const candidate=candidates.find(n=>n.id===id)??detail;
-      const target=(await folioRequest<{id:string}>({action:'taskTarget',taskId})).id;
-      const linked=candidate?.folio?(await folioRequest<{note:NoteDetail}>({}, {action:'connect',noteId:id,spaceId:target,add:true})).note:await linkNoteTaskRequest(id,taskId);
-      upsert(linked);selectNote(linked.id);setDetail(linked);setPicking(false);setQuery("");
-    }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to attach the note."); }
-    finally { setBusy(false); }
+  const attach = (candidate: NoteSummary, trigger: HTMLElement) => {
+    const apply = async (confirmAudience?: "public") => {
+      setBusy(true);
+      setError("");
+      try {
+        let linked: NoteDetail;
+        if (candidate.folio) {
+          const target = await folioRequest<{ id: string }>({ action: "taskTarget", taskId });
+          const result = await changeFolioPlacementRequest(candidate.id, target.id, true, "task", confirmAudience);
+          if (result.confirmAudience === "public") {
+            setPlacementConfirmation({
+              add: true, location: "this task", trigger, commit: () => { void apply("public"); },
+            });
+            return;
+          }
+          if (!result.note) throw new Error("This note is unavailable.");
+          linked = result.note;
+        } else {
+          linked = await linkNoteTaskRequest(candidate.id, taskId);
+        }
+        upsert(linked);
+        selectNote(linked.id);
+        setDetail(linked);
+        setPicking(false);
+        setQuery("");
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "Unable to attach the note.");
+      } finally {
+        setBusy(false);
+      }
+    };
+    void apply();
   };
   const unlink = async (reference=false) => {
     if (!detail || !canEdit || !detail.canEdit) return;
@@ -233,6 +257,9 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
   const choices = candidates.filter(note => !options.some(linked => linked.id === note.id));
   const changeTitle = (event: FormEvent<HTMLTextAreaElement>) => { const value = event.currentTarget.value.replace(/\r?\n/g, " ");setTitle(value);edit({ title: value }); };
   return <section className="task-embedded-notes" data-testid="task-linked-notes">
+    {placementConfirmation ? (
+      <FolioPlacementConfirm confirmation={placementConfirmation} onClose={() => setPlacementConfirmation(null)} />
+    ) : null}
     <div className="task-note-tools">
       <select aria-label="Choose linked note" value={phone ? "" : draft ? "draft" : selected ?? ""} onChange={event => { if (event.target.value && event.target.value !== "draft") selectNote(event.target.value); }} disabled={!notes || busy}>
         {phone || !selected ? <option value="">{notes === null ? "Loading notes…" : draft ? "New draft" : `${notes.length} linked notes`}</option> : null}
@@ -247,7 +274,7 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
     {picking ? <div ref={pickerRef} className="task-note-picker" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation();closePicker(); } }}>
       <div><span>Attach an existing note</span><button type="button" aria-label="Close note picker" disabled={busy} onClick={closePicker}><X aria-hidden="true" /></button></div>
       <input autoFocus aria-label="Search notes to link" placeholder="Search your notes…" value={query} onChange={event => setQuery(event.target.value)} />
-      {searching ? <p className="work-muted">Searching…</p> : choices.length ? choices.slice(0, 8).map(note => <button type="button" key={note.id} disabled={busy} onClick={() => void attach(note.id)}><span>{note.displayTitle}<small>{homeLabel(note)}</small></span><span>Attach</span></button>) : <p className="work-muted">No matching notes.</p>}
+      {searching ? <p className="work-muted">Searching…</p> : choices.length ? choices.slice(0, 8).map(note => <button type="button" key={note.id} disabled={busy} onClick={event => attach(note, event.currentTarget)}><span>{note.displayTitle}<small>{homeLabel(note)}</small></span><span>Attach</span></button>) : <p className="work-muted">No matching notes.</p>}
     </div> : null}
     {!selected && notes !== null ? <p className="work-empty">No notes linked to this task. Create a note or attach an existing note above.</p> : null}
     {options.length || selected || draft ? <div className="task-note-grid">
@@ -268,7 +295,7 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
           {!draft && detail ? <footer className="task-note-footer">
             <Link href={buildNotesHref({noteId:detail.id})} onClick={leaveCurrent}>Open in Folio ↗</Link>
             {canEdit&&detail.canEdit&&!detail.wiki?.spaceArchived?<>
-              {detail.folio?.connections.some(c=>c.taskId===taskId)?<button type="button" disabled={busy} onClick={()=>void unlink()}>Disconnect task</button>:detail.folio?<button type="button" disabled={busy} onClick={()=>void attach(detail.id)}>Connect to this task</button>:null}
+              {detail.folio?.connections.some(c=>c.taskId===taskId)?<button type="button" disabled={busy} onClick={()=>void unlink()}>Disconnect task</button>:detail.folio?<button type="button" disabled={busy} onClick={event => attach(detail, event.currentTarget)}>Connect to this task</button>:null}
               {detail.taskReferenceIds?.includes(taskId)?<button type="button" disabled={busy} onClick={()=>void unlink(true)}>Remove reference</button>:null}
             </>:null}
           </footer> : null}

@@ -453,7 +453,7 @@ test(
         personal: false,
       });
       sharedSpaces.push(child.id);
-      await changeFolioConnection(actor(owner), document.id, child.id, true);
+      await changeFolioConnection(actor(owner), document.id, child.id, true, { confirmAudience: "public" });
       const visible = await getNote(actor(other), document.id);
       assert.deepEqual(
         visible.folio?.connections.map((c) => c.id),
@@ -496,7 +496,7 @@ test(
         ).rowCount,
         1,
       );
-      await changeFolioConnection(actor(owner), document.id, child.id, true);
+      await changeFolioConnection(actor(owner), document.id, child.id, true, { confirmAudience: "public" });
       const page = await getFolioSpacePage(actor(owner), parent.id);
       const updated = await updateNote(actor(other), page.id, {
         expectedVersion: page.contentVersion,

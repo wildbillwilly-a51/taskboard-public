@@ -9,6 +9,23 @@ Use Docker and the Docker Compose plugin to install the app and PostgreSQL on
 one machine. See the [standalone install guide](docs/standalone-install.md) for
 first-run setup and persistent storage.
 
+## Invited beta
+
+For beta testing, check out the `v0.1.0-beta.1` tag before following the install
+guide. Start with a fresh database and disposable test data. Try local accounts,
+team access, boards, attachments, and Folio. A Folio note shared outside Personal
+can be read and edited by everyone signed in to that installation.
+
+Keep the local administrator password in a password manager. Local password
+reset and change are unavailable. OpenID Connect is optional and has been tested
+with a synthetic provider. Public guest links and web push are disabled in the
+standalone setup. Back up the database, uploads, and environment file before
+changing revisions.
+
+Report installation or behavior problems through [GitHub Issues](https://github.com/wildbillwilly-a51/taskboard-public/issues).
+Include the tag, platform, and expected and observed behavior. Use synthetic
+examples and remove credentials and private data from logs and screenshots.
+
 ## Development
 
 Use Node.js 22 and `npm ci` to install dependencies. Run `npm run dev` for the

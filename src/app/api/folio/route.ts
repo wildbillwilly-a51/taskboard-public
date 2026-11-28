@@ -26,7 +26,7 @@ import {
   searchFolioTargets,
   restoreFolioTaskSpace,
 } from "@/lib/folio-store";
-import { maxFolioSpaceSelection, type FolioView } from "@/lib/folio-model";
+import { isFolioSpaceKind, maxFolioSpaceSelection, type FolioView } from "@/lib/folio-model";
 import { adoptLegacyFolioNote } from "@/lib/folio-legacy-store";
 
 export const runtime = "nodejs";
@@ -44,6 +44,10 @@ function id(value: unknown): string {
 function bool(value: unknown): boolean {
   if (typeof value !== "boolean") throw invalid();
   return value;
+}
+function audienceConfirmation(value: unknown): "public" | undefined {
+  if (value === undefined || value === "public") return value;
+  throw invalid();
 }
 function offset(value: string | null) {
   const n = value === null ? 0 : Number(value);
@@ -141,24 +145,29 @@ export async function POST(request: NextRequest) {
       assertNotesRequestFields(b, ["action", ...allowed]);
     switch (b.action) {
       case "createNote": {
-        fields(["title", "content"]);
+        fields(["title", "content", "personalSpaceId"]);
         return json({
           note: await createFolioNote(user, {
             title: b.title,
             content: b.content,
+            personalSpaceId: "personalSpaceId" in b ? id(b.personalSpaceId) : undefined,
           }),
         });
       }
-      case "connect":
-        fields(["noteId", "spaceId", "add"]);
+      case "connect": {
+        fields(["noteId", "spaceId", "add", "expectedKind", "confirmAudience"]);
+        const expectedKind = b.expectedKind;
+        if (expectedKind !== undefined && !isFolioSpaceKind(expectedKind)) throw invalid();
         return json(
           await changeFolioConnection(
             user,
             id(b.noteId),
             id(b.spaceId),
             bool(b.add),
+            { expectedKind, confirmAudience: audienceConfirmation(b.confirmAudience) },
           ),
         );
+      }
       case "adoptLegacy":
         fields(["noteId", "spaceId", "expectedVersion"]);
         if (!Number.isSafeInteger(b.expectedVersion)) throw invalid();
@@ -189,7 +198,7 @@ export async function POST(request: NextRequest) {
           }),
         );
       case "manageSpace": {
-        fields(["spaceId", "title", "parentId", "archived", "remove", "share"]);
+        fields(["spaceId", "title", "parentId", "archived", "remove", "share", "confirmAudience"]);
         const input: {
           title?: unknown;
           parentId?: string | null;
@@ -211,7 +220,9 @@ export async function POST(request: NextRequest) {
           (input.remove && Object.keys(input).length !== 1)
         )
           throw invalid();
-        await manageFolioSpace(user, id(b.spaceId), input);
+        const confirmAudience = audienceConfirmation(b.confirmAudience);
+        if (confirmAudience && !input.remove) throw invalid();
+        await manageFolioSpace(user, id(b.spaceId), { ...input, confirmAudience });
         return json({});
       }
       case "manageSpaces": {
@@ -227,8 +238,10 @@ export async function POST(request: NextRequest) {
           fields(["spaceIds", "archived"]);
           await manageFolioSpaces(user, spaceIds, { archived: true });
         } else if (b.remove === true) {
-          fields(["spaceIds", "remove"]);
-          await manageFolioSpaces(user, spaceIds, { remove: true });
+          fields(["spaceIds", "remove", "confirmAudience"]);
+          await manageFolioSpaces(user, spaceIds, {
+            remove: true, confirmAudience: audienceConfirmation(b.confirmAudience),
+          });
         } else {
           throw invalid();
         }

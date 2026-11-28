@@ -1004,20 +1004,6 @@ function taskboardUserIdentityFromRow(
   };
 }
 
-async function getUserAuthRowById(client: PoolClient, userId: string) {
-  const result = await client.query<DbUserAuthRow>(
-    `
-      SELECT id, email, username, display_name, role, is_disabled, is_reserved_local_admin, local_password_hash, auth_provider
-      FROM users
-      WHERE id = $1
-      LIMIT 1
-    `,
-    [userId],
-  );
-
-  return result.rows[0] ?? null;
-}
-
 async function getReservedLocalAdminAuthRow(client: PoolClient) {
   const result = await client.query<DbUserAuthRow>(
     `
@@ -4547,14 +4533,15 @@ export async function setReservedLocalAdminPasswordHash(userId: string, password
     throw new Error("DATABASE_URL is not configured.");
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE users
       SET local_password_hash = $2, updated_at = NOW()
-      WHERE id = $1 AND is_reserved_local_admin = TRUE
+      WHERE id = $1 AND is_reserved_local_admin = TRUE AND local_password_hash IS NULL
     `,
     [userId, passwordHash],
   );
+  return result.rowCount === 1;
 }
 
 export async function setupReservedLocalAdmin(args: {
@@ -4606,7 +4593,7 @@ export async function setupReservedLocalAdmin(args: {
     }
 
     const adminId = admin?.id ?? stableUuid("seed-user");
-    await client.query(
+    const claimed = await client.query<DbUserAuthRow>(
       `
         INSERT INTO users (
           id, email, username, display_name, role, is_disabled,
@@ -4623,22 +4610,16 @@ export async function setupReservedLocalAdmin(args: {
           local_password_hash = EXCLUDED.local_password_hash,
           auth_provider = 'local',
           updated_at = NOW()
+        WHERE users.local_password_hash IS NULL
+        RETURNING id, email, username, display_name, role, is_disabled,
+          is_reserved_local_admin, local_password_hash, auth_provider
       `,
       [adminId, legacyOwnerEmail, normalizedUsername, displayName, args.passwordHash],
     );
 
-    const row = await getUserAuthRowById(client, adminId);
-
     await client.query("COMMIT");
-
-    if (!row) {
-      throw new Error("Reserved local admin setup failed.");
-    }
-
-    return taskboardUserIdentityFromRow(
-      { ...row, username: normalizedUsername, display_name: displayName },
-      "password",
-    );
+    const row = claimed.rows[0];
+    return row ? taskboardUserIdentityFromRow(row, "password") : null;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
