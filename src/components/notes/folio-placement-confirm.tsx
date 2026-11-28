@@ -5,7 +5,7 @@ import { FeatureDialog } from "./folio-dialog";
 export type FolioPlacementConfirmation = {
   add: boolean;
   location: string;
-  trigger: HTMLElement;
+  returnFocus: () => HTMLElement | null;
   commit: () => void;
 };
 
@@ -13,12 +13,12 @@ export function FolioPlacementConfirm({ confirmation, onClose }: {
   confirmation: FolioPlacementConfirmation;
   onClose: () => void;
 }) {
-  const { add, location, trigger, commit } = confirmation;
+  const { add, location, returnFocus, commit } = confirmation;
   return (
     <FeatureDialog
       title={add ? `Show in ${location}?` : `Remove from ${location}?`}
       onClose={onClose}
-      returnFocus={trigger}
+      returnFocus={returnFocus}
     >
       <p>
         {add

@@ -199,7 +199,10 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
           const result = await changeFolioPlacementRequest(candidate.id, target.id, true, "task", confirmAudience);
           if (result.confirmAudience === "public") {
             setPlacementConfirmation({
-              add: true, location: "this task", trigger, commit: () => { void apply("public"); },
+              add: true,
+              location: "this task",
+              returnFocus: () => trigger.isConnected ? trigger : pickerButtonRef.current,
+              commit: () => { void apply("public"); },
             });
             return;
           }

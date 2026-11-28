@@ -1001,7 +1001,12 @@ export function FolioWorkspace({
         const result = await changeFolioPlacementRequest(id, space.id, add, space.kind, confirmAudience);
         if (result.confirmAudience === "public") {
           setPlacementConfirmation({
-            add, location: space.title, trigger, commit: () => { void apply("public"); },
+            add,
+            location: space.title,
+            // On a phone the note can re-render while checking consent.
+            returnFocus: () => trigger.isConnected ? trigger
+              : frameRef.current?.querySelector<HTMLButtonElement>(`[data-folio-disconnect="${target.id}:${space.id}"]`) ?? null,
+            commit: () => { void apply("public"); },
           });
           return;
         }
@@ -1969,6 +1974,7 @@ export function FolioWorkspace({
                             <button
                               aria-label={`Disconnect ${folioConnectionLabel(c, viewerId)}`}
                               disabled={busy}
+                              data-folio-disconnect={`${note.id}:${c.id}`}
                               onClick={event => connect(c, false, event.currentTarget)}
                             >
                               <X size={12} />
