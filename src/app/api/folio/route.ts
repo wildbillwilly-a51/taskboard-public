@@ -176,8 +176,10 @@ export async function POST(request: NextRequest) {
           ),
         );
       }
-      case "adoptLegacy":
-        fields(["noteId", "spaceId", "expectedVersion"]);
+      case "adoptLegacy": {
+        fields(["noteId", "spaceId", "expectedVersion", "confirmAudience"]);
+        const consent = b.confirmAudience;
+        if (consent !== undefined && !isFolioPlacementConsent(consent)) throw invalid();
         if (!Number.isSafeInteger(b.expectedVersion)) throw invalid();
         return json({
           note: await adoptLegacyFolioNote(
@@ -185,8 +187,10 @@ export async function POST(request: NextRequest) {
             id(b.noteId),
             id(b.spaceId),
             Number(b.expectedVersion),
+            consent,
           ),
         });
+      }
       case "restoreTaskSpace":
         fields(["spaceId"]);
         await restoreFolioTaskSpace(user, id(b.spaceId));

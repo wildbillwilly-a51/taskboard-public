@@ -11,7 +11,9 @@ import {
   noteFileTransaction,
 } from "./notes-store-context";
 import {
+  getNoteRowAccess,
   requireNote,
+  loadNoteRow,
   noteSelectSql,
   type DbNoteRow,
 } from "./notes-store-access";
@@ -66,12 +68,24 @@ export async function manageFolioShares(
     !["read", "write"].includes(mode)
   )
     throw new WikiRuleError("invalid_share", "Invalid sharing action.", 400);
+  if (!isUuid(noteId)) throw unavailable();
   return withTransaction(async (client) => {
-    const { row } = await requireNote(
+    if (action === "disable") {
+      await client.query("SELECT 1 FROM notes WHERE id=$1 AND owner_user_id=$2 FOR UPDATE", [noteId, actor.id]);
+      const row = await loadNoteRow(client, noteId);
+      if (!row || row.owner_user_id !== actor.id || row.folio_kind !== "document") throw unavailable();
+      await client.query(
+        "UPDATE folio_note_shares SET revoked_at=clock_timestamp() WHERE note_id=$1 AND mode=$2 AND revoked_at IS NULL",
+        [noteId, mode],
+      );
+      const access = await getNoteRowAccess(client, actor, row, new Map());
+      return access.canRead ? activeFolioLinks(client, noteId, access.canEdit) : { links: [] };
+    }
+    const { row, access } = await requireNote(
       client,
       actor,
       noteId,
-      "read",
+      mode === "write" && (action === "create" || action === "regenerate") ? "edit" : "read",
       new Map(),
       { lock: true },
     );
@@ -88,7 +102,7 @@ export async function manageFolioShares(
         "Public sharing is unavailable.",
         503,
       );
-    if (action === "disable" || action === "regenerate")
+    if (action === "regenerate")
       await client.query(
         "UPDATE folio_note_shares SET revoked_at=clock_timestamp() WHERE note_id=$1 AND mode=$2 AND revoked_at IS NULL",
         [noteId, mode],
@@ -120,31 +134,35 @@ export async function manageFolioShares(
         );
       }
     }
-    const rows = (
-      await client.query<Share>(
-        "SELECT * FROM folio_note_shares WHERE note_id=$1 AND revoked_at IS NULL",
-        [noteId],
-      )
-    ).rows;
-    return {
-      links: (["read", "write"] as const).map((mode) => {
-        const r = rows.find((s) => s.mode === mode),
-          token =
-            r &&
-            recoverShareToken(r.token_ciphertext, {
-              id: r.id,
-              taskId: noteId,
-              mode: `folio:${mode}`,
-              tokenHash: r.token_hash,
-            });
-        return {
-          mode,
-          active: !!token,
-          ...(token ? { url: `/share/note/${token}` } : {}),
-        } satisfies FolioShareLink;
-      }),
-    };
+    return activeFolioLinks(client, noteId, access.canEdit);
   });
+}
+
+async function activeFolioLinks(client: PoolClient, noteId: string, canEdit: boolean) {
+  const rows = (
+    await client.query<Share>(
+      "SELECT * FROM folio_note_shares WHERE note_id=$1 AND revoked_at IS NULL",
+      [noteId],
+    )
+  ).rows;
+  return {
+    links: (["read", "write"] as const).map((mode) => {
+      const r = rows.find(s => s.mode === mode && (mode === "read" || canEdit)),
+        token =
+          r &&
+          recoverShareToken(r.token_ciphertext, {
+            id: r.id,
+            taskId: noteId,
+            mode: `folio:${mode}`,
+            tokenHash: r.token_hash,
+          });
+      return {
+        mode,
+        active: !!token,
+        ...(token ? { url: `/share/note/${token}` } : {}),
+      } satisfies FolioShareLink;
+    }),
+  };
 }
 // Public requests do not run migrations, create users, or synchronize identities.
 let publicInFlight = 0;
@@ -195,6 +213,15 @@ async function sharedRow(client: PoolClient, share: Share, lock = false) {
     )
   ).rows[0];
   if (!row) throw unavailable();
+  const owner = (await client.query<{ email: string; display_name: string; role: "standard" | "admin" }>(
+    "SELECT email, display_name, role FROM users WHERE id=$1 AND NOT is_disabled",
+    [row.owner_user_id],
+  )).rows[0];
+  if (!owner) throw unavailable();
+  const access = await getNoteRowAccess(client, {
+    id: row.owner_user_id, email: owner.email, displayName: owner.display_name, role: owner.role, authMode: "password",
+  }, row, new Map());
+  if (!access.canRead || (share.mode === "write" && !access.canEdit)) throw unavailable();
   return row;
 }
 async function payload(client: PoolClient, s: Share): Promise<SharedFolioNote> {
@@ -249,6 +276,7 @@ async function admit(token: string, bytes: number) {
         "This link is read-only.",
         403,
       );
+    await sharedRow(client, s);
     if (bytes > 30 * 1024 * 1024)
       throw new WikiRuleError("share_size", "Request is too large.", 413);
     const r = await client.query(

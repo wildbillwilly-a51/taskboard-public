@@ -38,19 +38,28 @@ export function useModalOutsideDismiss(ref: RefObject<HTMLDialogElement | null>,
   useEffect(() => { latest.current = close; }, [close]);
   useEffect(() => {
     if (!enabled) return;
-    const outside = (event: MouseEvent) => {
+    const focusedModal = () => document.activeElement?.closest("dialog:modal") ?? null;
+    let pointerModal: Element | null = null;
+    const outside = (event: MouseEvent, gestureModal: Element | null) => {
       const element = ref.current;
       if (!element?.matches(":modal")) return false;
-      const activeDialog = document.activeElement?.closest("dialog:modal");
-      if (activeDialog && activeDialog !== element) return false;
       const target = event.target;
+      const hitModal = target instanceof Element ? target.closest("dialog:modal") : null;
+      const activeModal = hitModal ?? gestureModal ?? focusedModal();
+      if (activeModal && activeModal !== element) return false;
       const rect = element.getBoundingClientRect();
       return !(target instanceof Node && element.contains(target)) || target === element &&
         (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
     };
-    const pointerDown = (event: PointerEvent) => { if (outside(event)) event.stopPropagation(); };
+    const pointerDown = (event: PointerEvent) => {
+      // A click in the scrollbar gutter can blur the dialog before click fires.
+      pointerModal = focusedModal();
+      if (outside(event, pointerModal)) event.stopPropagation();
+    };
     const click = (event: MouseEvent) => {
-      if (!outside(event)) return;
+      const dismiss = outside(event, pointerModal);
+      pointerModal = null;
+      if (!dismiss) return;
       event.stopPropagation(); event.preventDefault(); latest.current();
     };
     document.addEventListener("pointerdown", pointerDown, true);

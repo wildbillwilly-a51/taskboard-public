@@ -1,3 +1,4 @@
+import type { FolioPlacementConsent } from "./folio-model";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
@@ -76,6 +77,7 @@ export async function adoptLegacyFolioNote(
   noteId: string,
   spaceId: string,
   expectedVersion: number,
+  confirmAudience?: FolioPlacementConsent,
 ) {
   const actor = requireActor(user);
   return withTransaction(async (client) => {
@@ -103,6 +105,12 @@ export async function adoptLegacyFolioNote(
         "Choose an active shared destination or the note owner’s Personal space.",
         400,
       );
+    const board = target.board_id ?? target.target_board_id;
+    const consent = target.kind === "shared" ? "public" : board && board !== row.board_id ? `board:${board}` : null;
+    if (consent && consent !== confirmAudience) {
+      throw new WikiRuleError("folio_audience_confirmation_required",
+        "Confirm sharing with the current destination before adding this note.", 409);
+    }
     const content = (
       await client.query<{ content_json: unknown[]; content_markdown: string }>(
         "SELECT content_json,content_markdown FROM notes WHERE id=$1",

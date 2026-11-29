@@ -64,7 +64,7 @@ export type FolioSpaceBatchChange =
 export type FolioConnection = Pick<
   FolioSpace,
   "id" | "kind" | "title" | "parentId" | "boardType" | "boardTitle" | "boardOwnerUserId" | "boardOwnerDisplayName" | "boardOwnerTeamName"
-> & { path: string; taskId?: string | null; boardId?: string | null };
+> & { path: string; archived?: boolean; taskId?: string | null; boardId?: string | null };
 export type FolioNoteMetadata = {
   kind: "document" | "space_page";
   audience: FolioAudience;

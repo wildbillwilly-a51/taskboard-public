@@ -61,9 +61,9 @@ test("Folio listing batches access without changing privacy, and browses a full-
       const outsider=await getNoteRowsAccess(client,other,rows,new Map());
       assert.equal(outsider.get(ids[500])!.canRead,false);
       assert.equal(outsider.get(ids[501])!.canRead,true);
-      assert.equal(outsider.get(ids[502])!.canRead,true,"a hidden board connection keeps the independent document public");
+      assert.equal(outsider.get(ids[502])!.canRead,false,"a hidden board placement stays board-scoped");
       assert.equal(outsider.get(hiddenPage.id)!.canRead,false);
-      assert.equal(outsider.get(ids[503])!.canRead,true);
+      assert.equal(outsider.get(ids[503])!.canRead,false);
       assert.equal(outsider.get(ids[504])!.canRead,true);
       assert.equal(outsider.get(ids[505])!.canRead,true);
       const scoped=await withOwnedBoardNotes(board,owner.id,()=>getNoteRowsAccess(client,owner,rows,new Map()));
@@ -94,7 +94,7 @@ test("Folio listing batches access without changing privacy, and browses a full-
     assert.ok(scopedSearch.notes.every(note=>seen.has(note.id)));
     const search=await discoverFolio(other,{q:"Synthetic capacity document"});
     const hits=new Set(search.notes.map(n=>n.id));
-    assert.equal(hits.has(ids[500]),false);assert.ok(hits.has(ids[501]));assert.ok(hits.has(ids[502]));
+    assert.equal(hits.has(ids[500]),false);assert.ok(hits.has(ids[501]));assert.equal(hits.has(ids[502]),false);
     assert.ok(Math.max(...timings)<2000,`Wide-branch list exceeded the 2s regression budget: ${Math.max(...timings).toFixed(0)}ms`);
     const evidence={syntheticDocuments:ids.length,syntheticSpaces:spaces.length,logicalTextBytes:Buffer.byteLength(body)*ids.length,depthIncludingRoot:8,branchRows:seen.size,pageMs:timings,permissionQueriesFor100:1,privacyParity:true};
     if(process.env.FOLIO_LISTING_REPORT)await writeFile(process.env.FOLIO_LISTING_REPORT,JSON.stringify(evidence,null,2));

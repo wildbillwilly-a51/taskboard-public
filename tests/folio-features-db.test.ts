@@ -1,4 +1,5 @@
 import test from "node:test";
+import { isLocalVisualDatabase } from "./helpers/visual-database";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { getPool } from "../src/lib/db";
@@ -40,10 +41,7 @@ test(
   "Folio discovery and capability sharing preserve content and access boundaries",
   { skip: process.env.FOLIO_FEATURE_DB_TEST !== "1", timeout: 120000 },
   async (t) => {
-    assert.match(
-      process.env.DATABASE_URL ?? "",
-      /@127\.0\.0\.1:55433\/taskboard_visual_test_folio_features_20261106$/,
-    );
+    assert.ok(isLocalVisualDatabase(new URL(process.env.DATABASE_URL!)), "Use the isolated Folio fixture database.");
     await ensureDatabaseReady();
     const pool = getPool()!;
     const actors: Actor[] = ["Owner", "Other", "Administrator"].map((name) => ({
@@ -452,6 +450,32 @@ test(
           );
         },
       );
+      await t.test("share links cannot outlive the owner's board permissions", async () => {
+        const boardId = randomUUID();
+        await pool.query("INSERT INTO boards(id,title,board_type,owner_user_id) VALUES($1,'Link fixture board','personal',$2)", [boardId, other.id]);
+        try {
+          await pool.query("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'editor')", [boardId, owner.id]);
+          const boardSpace = (await getFolioLibrary(owner)).spaces.find(space => space.boardId === boardId)!;
+          const boardNote = await createFolioNote(owner, { title: "Board share fixture", spaceId: boardSpace.id });
+          made.push(boardNote.id);
+          const read = (await manageFolioShares(owner, boardNote.id, "create", "read")).links.find(link => link.mode === "read")!.url!.split("/").at(-1)!;
+          const write = (await manageFolioShares(owner, boardNote.id, "create", "write")).links.find(link => link.mode === "write")!.url!.split("/").at(-1)!;
+          assert.equal((await readSharedFolio(write)).id, boardNote.id);
+
+          await pool.query("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2", [boardId, owner.id]);
+          assert.equal((await readSharedFolio(read)).id, boardNote.id);
+          await assert.rejects(readSharedFolio(write));
+          await assert.rejects(manageFolioShares(owner, boardNote.id, "regenerate", "write"));
+
+          await pool.query("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2", [boardId, owner.id]);
+          await assert.rejects(readSharedFolio(read));
+          await manageFolioShares(owner, boardNote.id, "disable", "read");
+          await pool.query("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'editor')", [boardId, owner.id]);
+          await assert.rejects(readSharedFolio(read));
+        } finally {
+          await pool.query("DELETE FROM boards WHERE id=$1", [boardId]);
+        }
+      });
       await t.test(
         "public upload admission reserves bytes before parsing and bounds buffered requests",
         async () => {

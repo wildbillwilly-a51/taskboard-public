@@ -85,8 +85,9 @@ export async function canSeeFolioSpace(
   row: FolioSpaceRow,
   actor: Actor,
   canReadBoard: FolioBoardReader,
+  includeRecycled = false,
 ) {
-  if (row.target_deleted) return false;
+  if (row.target_deleted && !includeRecycled) return false;
   if (row.kind === "personal") return row.owner_user_id === actor.id;
   if (row.kind === "shared") return true;
   const boardId = row.kind === "board" ? row.board_id : row.target_board_id;
@@ -103,7 +104,7 @@ export function mapFolioSpace(row: FolioSpaceRow): FolioSpace {
     boardId: row.kind === "task" ? row.target_board_id : row.board_id,
     taskId: row.task_id,
     root: row.is_root,
-    archived: row.inactive,
+    archived: row.inactive || Boolean(row.target_deleted),
     pageNoteId: row.page_note_id,
     legacyNotebookId: row.legacy_notebook_id,
     canDelete: !row.is_root && (row.kind === "personal" || row.kind === "shared"),
@@ -125,6 +126,7 @@ export async function visibleFolioSpaces(
   client: PoolClient,
   actor: Actor,
   canReadBoard: FolioBoardReader,
+  includeRecycled = false,
 ) {
   const rows = (
     await client.query<FolioSpaceRow>(
@@ -135,7 +137,7 @@ export async function visibleFolioSpaces(
   ).rows;
   const visible: FolioSpace[] = [];
   for (const row of rows)
-    if (await canSeeFolioSpace(row, actor, canReadBoard))
+    if (await canSeeFolioSpace(row, actor, canReadBoard, includeRecycled))
       visible.push(mapFolioSpace(row));
   return visible;
 }
@@ -145,12 +147,13 @@ export async function requireFolioSpace(
   actor: Actor,
   id: string,
   canReadBoard: FolioBoardReader,
+  includeRecycled = false,
 ) {
   if (!isUuid(id)) throw new NotesNotFoundError("Space not found.");
   const row = (
     await client.query<FolioSpaceRow>(`${folioSpaceSelect} WHERE s.id=$1`, [id])
   ).rows[0];
-  if (!row || !(await canSeeFolioSpace(row, actor, canReadBoard)))
+  if (!row || !(await canSeeFolioSpace(row, actor, canReadBoard, includeRecycled)))
     throw new NotesNotFoundError("Space not found.");
   return row;
 }
@@ -224,31 +227,25 @@ export async function loadFolioMetadataBatch(
   if (!rows.length) return result;
   const ids = rows.map((r) => r.id);
   const grants = await loadFolioDocumentGrants(client, ids);
-  // pg clients serialize requests; concurrent query() on the same client is
-  // deprecated. Batch the rows, then issue the three bounded queries in order.
-  const active = await client.query<{
-    note_id: string;
-    space_id: string;
-    kind: FolioSpaceKind;
-  }>(
-    "SELECT note_id,space_id,kind FROM folio_active_connections WHERE note_id=ANY($1::uuid[])",
+  // The note editor shows archived placements so their audience can be managed.
+  const placements = await client.query<{ note_id: string; space_id: string }>(
+    "SELECT note_id,space_id FROM folio_connections WHERE note_id=ANY($1::uuid[])",
     [ids],
   );
   const favorites = await client.query<{ note_id: string }>(
     "SELECT note_id FROM folio_favorites WHERE user_id=$1 AND note_id=ANY($2::uuid[])",
     [actor.id, ids],
   );
-  const visible = await visibleFolioSpaces(client, actor, canReadBoard);
+  const visible = await visibleFolioSpaces(client, actor, canReadBoard, true);
   const favored = new Set(favorites.rows.map((f) => f.note_id));
-  const connections = new Map<string, typeof active.rows>();
-  for (const c of active.rows) {
+  const connections = new Map<string, typeof placements.rows>();
+  for (const c of placements.rows) {
     const list = connections.get(c.note_id) ?? [];
     list.push(c);
     connections.set(c.note_id, list);
   }
   for (const row of rows) {
-    const allActive = connections.get(row.id) ?? [],
-      activeIds = new Set(allActive.map((c) => c.space_id));
+    const placementIds = new Set((connections.get(row.id) ?? []).map(c => c.space_id));
     const pageSpace = visible.find((s) => s.id === row.folio_page_space_id);
     result.set(row.id, {
       kind: row.folio_kind === "space_page" ? "space_page" : "document",
@@ -263,12 +260,13 @@ export async function loadFolioMetadataBatch(
         : deriveFolioPlacement(grants.get(row.id) ?? [])),
       favorite: favored.has(row.id),
       connections: visible
-        .filter((s) => activeIds.has(s.id))
+        .filter((s) => placementIds.has(s.id))
         .map((s) => ({
           id: s.id,
           kind: s.kind,
           title: s.title,
           parentId: s.parentId,
+          archived: s.archived,
           path: folioSpacePath(visible, s.id, actor.id),
           taskId: s.taskId,
           boardId: s.boardId,

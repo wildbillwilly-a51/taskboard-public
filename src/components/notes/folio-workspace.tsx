@@ -221,6 +221,10 @@ function FolioDialog({
   );
 }
 
+type FolioPlacementTarget = Pick<FolioSpace, "id" | "kind" | "title" | "boardTitle"> & {
+  boardId?: string | null;
+};
+
 export function FolioWorkspace({
   initialNoteId,
   initialSpaceId,
@@ -289,7 +293,7 @@ export function FolioWorkspace({
   }, [notes]);
   const [tag, setTag] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
-  const [adoptionTarget, setAdoptionTarget] = useState<{ spaceId: string; note: NoteDetail } | null>(null),
+  const [adoptionTarget, setAdoptionTarget] = useState<{ space: FolioPlacementTarget; note: NoteDetail } | null>(null),
     [reading, setReading] = useState(false),
     [formatting, setFormatting] = useState(false);
   const [pageNotes, setPageNotes] = useState<NoteSummary[]>([]),
@@ -989,12 +993,12 @@ export function FolioWorkspace({
     });
     return url;
   };
-  const connect = (space: Pick<FolioSpace, "id" | "kind" | "title">, add: boolean, trigger: HTMLElement) => {
+  const connect = (space: FolioPlacementTarget, add: boolean, trigger: HTMLElement) => {
     const target = picker ?? note;
     if (!target) return;
     if (target.legacy && add) {
       setPicker(null);
-      setAdoptionTarget({ spaceId: space.id, note: target });
+      setAdoptionTarget({ space, note: target });
       return;
     }
     const apply = (confirmAudience?: FolioPlacementConsent) => run(async () => {
@@ -1945,7 +1949,9 @@ export function FolioWorkspace({
                 </p>
               ) : !note.canEdit ? (
                 <p className="notes-notice">
-                  This space is archived. Restore it to edit its page.
+                  {page && spaces.some(space => space.id === note.folio?.pageSpaceId && space.archived)
+                    ? "This space is archived. Restore it to edit its page."
+                    : "You have read-only access."}
                 </p>
               ) : null}
               <div
@@ -1972,7 +1978,7 @@ export function FolioWorkspace({
                       ) : null}
                       {note.folio?.connections.map((c) => (
                         <span className={styles.chip} key={c.id} title={c.path} data-space-kind={c.kind}>
-                          {folioConnectionLabel(c, viewerId)}
+                          {folioConnectionLabel(c, viewerId)}{c.archived ? " (Archived)" : null}
                           {canEdit ? (
                             <button
                               aria-label={`Disconnect ${folioConnectionLabel(c, viewerId)}`}
@@ -2000,7 +2006,7 @@ export function FolioWorkspace({
                         ? note.legacy.kind === "personal"
                           ? "Personal · Only you"
                           : "Existing board access"
-                        : folioAudienceLabel(note.folio?.audience ?? "public")}
+                        : (note.folio ? folioAudienceLabel(note.folio.audience) : null)}
                       {!note.legacy && note.features?.linkSharing ? " · Link sharing enabled" : ""}
                       {note.folio?.unconnected ? " · Unconnected" : ""}
                     </small>
@@ -2009,7 +2015,7 @@ export function FolioWorkspace({
                 ) : (
                   <small>
                     Space page ·{" "}
-                    {folioAudienceLabel(note.folio?.audience ?? "public")}
+                    {(note.folio ? folioAudienceLabel(note.folio.audience) : null)}
                   </small>
                 )}
                 <div className={styles.metaRow}>
@@ -2372,11 +2378,14 @@ export function FolioWorkspace({
         <FolioDialog
           title="Connect existing note"
           onClose={() => setAdoptionTarget(null)}
+          returnFocus={pickerReturnFocus}
         >
           <p>
-            {spaces.find(space => space.id === adoptionTarget.spaceId)?.kind === "shared"
+            {adoptionTarget.space.kind === "shared"
               ? "Everyone signed in to Taskboard will be able to view and edit this note."
-              : "This note will also follow the permissions of the space you add it to."}
+              : adoptionTarget.space.boardId
+                ? `People with access to ${adoptionTarget.space.boardTitle ?? adoptionTarget.space.title} will also be able to read this note. Board editors can edit it.`
+                : "This note will also appear in the selected Personal space."}
           </p>
           <p>
             Its current location is preserved as a connection. The note keeps
@@ -2395,8 +2404,10 @@ export function FolioWorkspace({
                         {
                           action: "adoptLegacy",
                           noteId: fresh.id,
-                          spaceId: adoptionTarget.spaceId,
+                          spaceId: adoptionTarget.space.id,
                           expectedVersion: fresh.contentVersion,
+                          confirmAudience: adoptionTarget.space.kind === "shared" ? "public"
+                            : adoptionTarget.space.boardId ? `board:${adoptionTarget.space.boardId}` : undefined,
                         },
                       )
                     ).note,

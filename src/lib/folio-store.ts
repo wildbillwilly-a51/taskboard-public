@@ -153,6 +153,16 @@ async function requireEditablePlacement(client: PoolClient, actor: Actor, space:
   return { spaceId: space.id, kind: space.kind, boardId };
 }
 
+async function updateUnplacedAccess(client: PoolClient, noteId: string) {
+  await client.query(
+    `UPDATE notes n SET folio_unplaced_access = CASE WHEN EXISTS (
+       SELECT 1 FROM folio_connections c JOIN folio_spaces s ON s.id=c.space_id
+       WHERE c.note_id=n.id AND s.kind IN ('board', 'task')
+     ) THEN 'restricted' ELSE 'personal' END WHERE n.id=$1`,
+    [noteId],
+  );
+}
+
 function placementWidening(grants: FolioDocumentGrant[], destination: FolioDocumentGrant): FolioPlacementConsent | null {
   if (grants.some(grant => grant.kind === "shared")) return null;
   if (destination.kind === "shared") return "public";
@@ -199,6 +209,7 @@ export async function changeFolioConnection(
       actor,
       spaceId,
       reader(client, actor),
+      !add,
     );
     if (space.kind === "personal" && row.owner_user_id !== actor.id)
       throw invalid(
@@ -231,8 +242,8 @@ export async function changeFolioConnection(
       "UPDATE notes SET updated_at=clock_timestamp(),updated_by_user_id=$2 WHERE id=$1",
       [noteId, actor.id],
     );
-    if (removingLast)
-      await client.query("UPDATE notes SET folio_unplaced_access='personal' WHERE id=$1", [noteId]);
+    if (!add && grants.some(grant => grant.spaceId === space.id))
+      await updateUnplacedAccess(client, noteId);
     // Removing the final public connection can revoke the editor's own access.
     // Return only a revocation signal rather than fetching a now-inaccessible body.
     try {
