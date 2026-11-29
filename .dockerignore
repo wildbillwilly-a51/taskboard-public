@@ -6,6 +6,7 @@ node_modules
 postgres
 uploads
 tests
+playwright.config.ts
 test-artifacts
 test-results
 playwright-report
