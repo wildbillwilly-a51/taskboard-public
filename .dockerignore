@@ -5,6 +5,7 @@
 node_modules
 postgres
 uploads
+tests
 test-artifacts
 test-results
 playwright-report

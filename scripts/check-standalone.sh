@@ -57,13 +57,16 @@ start_app() {
     echo "Expected image $image_id but found $running_image." >&2
     exit 1
   fi
-  docker run --rm --network none --entrypoint sh "$image_id" -ec '
-    test -d /app/.next/static
-    test -f /app/server.js
-    for path in /app/.git /app/.env /app/.env.local /app/.env.production /app/tests /app/test-artifacts; do
-      test ! -e "$path"
-    done
-  '
+  if [[ "$source_dir" == "$root" ]]; then
+    docker run --rm --network none --entrypoint sh "$image_id" -ec '
+      for path in /app/server.js /app/.next/static /app/LICENSE /app/THIRD_PARTY_NOTICES.md; do
+        if [ ! -e "$path" ]; then echo "Missing standalone runtime path: $path" >&2; exit 1; fi
+      done
+      for path in /app/.git /app/.env /app/.env.local /app/.env.production /app/tests /app/test-artifacts; do
+        if [ -e "$path" ]; then echo "Unexpected standalone runtime path: $path" >&2; exit 1; fi
+      done
+    '
+  fi
   echo "Running image $image_id."
 }
 
