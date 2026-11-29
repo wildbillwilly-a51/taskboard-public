@@ -11,6 +11,7 @@ assert.ok(password && password.length >= 24, "Set a generated fixture password."
 
 const admin = "release-check-admin";
 const outsider = "release-check-outsider";
+const viewer = "release-check-viewer";
 const title = "Release check task";
 const note = "Release check working note";
 const folioTitles = {
@@ -58,10 +59,17 @@ if (mode === "seed") {
     cookie,
     data: { username: outsider, email: "release-check@example.test", displayName: "Release Check Outsider", password },
   });
+  const { user: viewerAccount } = await json("/api/admin/users", {
+    cookie,
+    data: { username: viewer, email: "release-viewer@example.test", displayName: "Release Check Viewer", password },
+  });
   const { team } = await json("/api/teams", { cookie, data: { name: "Release Check Team" } });
+  await json("/api/teams/" + team.id + "/members", {
+    cookie, data: { userId: viewerAccount.id, role: "member" },
+  });
   const { board: { boardId } } = await json("/api/teams/" + team.id + "/boards", {
     cookie,
-    data: { title: "Release Check Board" },
+    data: { title: "Release Check Board", teamMemberDefaultAccess: "viewer" },
   });
   assert.ok(boardId, "Team board creation must return a board ID.");
   const boardPath = "/api/board?boardId=" + boardId;
@@ -93,6 +101,17 @@ if (mode === "seed") {
       } });
     }
   }
+  if (!hasFolioGrants) {
+    const { note: legacy } = await json("/api/folio", { cookie, data: {
+      action: "createNote", title: "Release check previously unplaced",
+    } });
+    for (const add of [true, false]) {
+      await json("/api/folio", { cookie, data: {
+        action: "connect", noteId: legacy.id, spaceId: taskSpaceId, add, expectedKind: "task",
+      } });
+    }
+    folio.previouslyUnplaced = legacy.id;
+  }
   fixture = { boardId, taskId, fileId: file.id, schemaLevel: health.schemaLevel, adminName, taskSpaceId, folio };
   await writeFile(fixturePath, JSON.stringify(fixture), { mode: 0o600 });
 } else {
@@ -118,6 +137,7 @@ assert.equal(inline.headers.get("content-type"), "image/png");
 assert.ok(bytes.equals(Buffer.from(await inline.arrayBuffer())), "Preview bytes must match.");
 
 const outsiderCookie = await signIn(outsider);
+const viewerCookie = await signIn(viewer);
 for (const path of [boardPath, attachmentPath]) {
   const denied = await request(path, { cookie: outsiderCookie, expected: [403, 404] });
   await denied.body?.cancel();
@@ -129,7 +149,17 @@ for (const [kind, title] of Object.entries(folioTitles)) {
   const result = await request(path, { cookie: outsiderCookie, expected: visibleToOutsider ? [200] : [404] });
   await result.body?.cancel();
 }
+if (fixture.folio.previouslyUnplaced) {
+  const { note } = await json("/api/notes/" + fixture.folio.previouslyUnplaced, { cookie: outsiderCookie });
+  assert.equal(note.title, "Release check previously unplaced");
+  assert.ok(note.folio.unconnected);
+  assert.equal(note.folio.audience, "public");
+}
+const { note: viewerTaskNote } = await json("/api/notes/" + fixture.folio.task, { cookie: viewerCookie });
+assert.equal(viewerTaskNote.title, folioTitles.task);
 if (hasFolioGrants) {
+  assert.equal(viewerTaskNote.folio.audience, "board");
+  assert.equal(viewerTaskNote.canEdit, false);
   const { note: detached } = await json("/api/folio", { cookie, data: {
     action: "createNote", title: "Release check removed placement", spaceId: fixture.taskSpaceId, expectedKind: "task",
   } });
@@ -141,7 +171,7 @@ if (hasFolioGrants) {
   const denied = await request("/api/notes/" + detached.id, { cookie: outsiderCookie, expected: [404] });
   await denied.body?.cancel();
 }
-console.log("Verified Folio root, Personal and task audiences at schema " + health.schemaLevel + ".");
+console.log("Verified Folio root, Personal, task and board-member access at schema " + health.schemaLevel + ".");
 console.log("Verified local sign-in, team isolation, task, working note, and attachment at schema "
   + health.schemaLevel + " (fixture schema " + fixture.schemaLevel + ").");
 
