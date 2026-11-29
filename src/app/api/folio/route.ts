@@ -26,7 +26,7 @@ import {
   searchFolioTargets,
   restoreFolioTaskSpace,
 } from "@/lib/folio-store";
-import { isFolioSpaceKind, maxFolioSpaceSelection, type FolioView } from "@/lib/folio-model";
+import { isFolioPlacementConsent, isFolioSpaceKind, maxFolioSpaceSelection, type FolioView } from "@/lib/folio-model";
 import { adoptLegacyFolioNote } from "@/lib/folio-legacy-store";
 
 export const runtime = "nodejs";
@@ -145,12 +145,18 @@ export async function POST(request: NextRequest) {
       assertNotesRequestFields(b, ["action", ...allowed]);
     switch (b.action) {
       case "createNote": {
-        fields(["title", "content", "personalSpaceId"]);
+        fields(["title", "content", "personalSpaceId", "spaceId", "expectedKind"]);
+        if (("personalSpaceId" in b && "spaceId" in b)
+          || ("expectedKind" in b && !("spaceId" in b))) throw invalid();
+        const expectedKind = b.expectedKind;
+        if (expectedKind !== undefined && !isFolioSpaceKind(expectedKind)) throw invalid();
         return json({
           note: await createFolioNote(user, {
             title: b.title,
             content: b.content,
             personalSpaceId: "personalSpaceId" in b ? id(b.personalSpaceId) : undefined,
+            spaceId: "spaceId" in b ? id(b.spaceId) : undefined,
+            expectedKind,
           }),
         });
       }
@@ -158,13 +164,15 @@ export async function POST(request: NextRequest) {
         fields(["noteId", "spaceId", "add", "expectedKind", "confirmAudience"]);
         const expectedKind = b.expectedKind;
         if (expectedKind !== undefined && !isFolioSpaceKind(expectedKind)) throw invalid();
+        const confirmAudience = b.confirmAudience;
+        if (confirmAudience !== undefined && !isFolioPlacementConsent(confirmAudience)) throw invalid();
         return json(
           await changeFolioConnection(
             user,
             id(b.noteId),
             id(b.spaceId),
             bool(b.add),
-            { expectedKind, confirmAudience: audienceConfirmation(b.confirmAudience) },
+            { expectedKind, confirmAudience },
           ),
         );
       }

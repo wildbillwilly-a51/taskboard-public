@@ -12,7 +12,18 @@ export function isFolioSpaceKind(value: unknown): value is FolioSpaceKind {
 }
 
 export const FOLIO_REVISION_SCOPE = "00000000-0000-4000-8000-000000000014";
-export type FolioAudience = "public" | "personal";
+export type FolioAudience = "public" | "personal" | "board";
+export type FolioPlacementConsent = "public" | "personal" | `board:${string}`;
+
+export function isFolioPlacementConsent(value: unknown): value is FolioPlacementConsent {
+  return value === "public" || value === "personal"
+    || (typeof value === "string" && value.startsWith("board:") && isUuid(value.slice(6)));
+}
+
+export function folioAudienceLabel(audience: FolioAudience) {
+  if (audience === "board") return "Board access";
+  return audience === "personal" ? "Personal · Only you" : "Everyone in Taskboard";
+}
 export type FolioPageState = {
   bannerAttachmentId: string | null;
   notesListVisible: boolean;
@@ -87,30 +98,16 @@ export type FolioListing = {
   offset: number;
 };
 
-// This takes the COMPLETE active connection set, never the viewer projection.
+// Use every grant, including archived and hidden placements.
 export function deriveFolioPlacement(
-  connections: ReadonlyArray<{ kind: FolioSpaceKind }>,
-) {
+  grants: ReadonlyArray<{ kind: FolioSpaceKind; spaceId: string | null }>,
+): { unconnected: boolean; audience: FolioAudience } {
   return {
-    unconnected: connections.length === 0,
-    audience:
-      connections.length === 0 || connections.some((c) => c.kind !== "personal")
-        ? ("public" as const)
-        : ("personal" as const),
+    unconnected: grants.every(grant => grant.spaceId === null),
+    audience: grants.some(grant => grant.kind === "shared") ? "public"
+      : grants.some(grant => grant.kind === "board" || grant.kind === "task") ? "board"
+      : "personal",
   };
-}
-
-export function canReadFolioDocument(args: {
-  actorId?: string;
-  disabled?: boolean;
-  ownerId: string;
-  audience: FolioAudience;
-}) {
-  return Boolean(
-    args.actorId &&
-      !args.disabled &&
-      (args.audience === "public" || args.actorId === args.ownerId),
-  );
 }
 
 export function folioSpacePath(spaces: readonly FolioSpace[], id: string, viewerId?: string) {

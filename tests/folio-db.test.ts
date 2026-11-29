@@ -115,8 +115,8 @@ test(
       );
       assert.equal(
         (await read(other)).canRead,
-        true,
-        "board access does not govern public document access",
+        false,
+        "a hidden board placement does not make a Personal note public",
       );
       const projected = await loadFolioMetadata(
         client,
@@ -129,7 +129,7 @@ test(
         [],
         "neither hidden work nor another Personal placement is indicated",
       );
-      assert.equal(projected.audience, "public");
+      assert.equal(projected.audience, "board");
       assert.equal(
         projected.unconnected,
         false,
@@ -138,17 +138,17 @@ test(
 
       await client.query("UPDATE tasks SET status='done' WHERE id=$1", [task]);
       assert.equal(
-        (await read(other)).canRead,
+        (await read(owner)).canRead,
         true,
-        "completion is not archival",
+        "completion preserves board access",
       );
       await client.query("UPDATE tasks SET archived_at=now() WHERE id=$1", [
         task,
       ]);
       assert.equal(
-        (await read(other)).canRead,
-        false,
-        "archive retires public placement, Personal remains",
+        (await read(owner)).canRead,
+        true,
+        "archiving the task preserves its board grant",
       );
       await client.query(
         "DELETE FROM folio_connections WHERE note_id=$1 AND space_id=$2",
@@ -157,7 +157,7 @@ test(
       assert.equal(
         (await loadFolioMetadata(client, actor(other), row, async () => false))
           .unconnected,
-        true,
+        false,
       );
       await client.query("UPDATE tasks SET archived_at=NULL WHERE id=$1", [
         task,
@@ -174,7 +174,7 @@ test(
       assert.equal(
         (await loadFolioMetadata(client, actor(other), row, async () => false))
           .unconnected,
-        true,
+        false,
       );
       await client.query("UPDATE boards SET archived_at=NULL WHERE id=$1", [
         board,
@@ -525,9 +525,11 @@ test(
         targets.spaces[0].id,
         true,
       );
-      const outside = await getNote(actor(other), taskDocument.id);
-      assert.equal(outside.folio?.unconnected, false);
-      assert.deepEqual(outside.folio?.connections, []);
+      await assert.rejects(getNote(actor(other), taskDocument.id), { name: "NotesNotFoundError" });
+      const inside = await getNote(actor(owner), taskDocument.id);
+      assert.equal(inside.folio?.audience, "board");
+      assert.equal(inside.folio?.unconnected, false);
+      assert.deepEqual(inside.folio?.connections.map(space => space.id), [targets.spaces[0].id]);
     } finally {
       await pool.query(
         "DELETE FROM folio_spaces WHERE created_by_user_id=ANY($1::uuid[]) OR owner_user_id=ANY($1::uuid[]) OR id=ANY($2::uuid[])",

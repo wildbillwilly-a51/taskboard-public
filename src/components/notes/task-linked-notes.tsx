@@ -17,12 +17,13 @@ import { selectUploadedNoteFile } from "@/components/wiki/wiki-attachments";
 import { isNewNoteDraftId, useNoteDrafts } from "./use-note-drafts";
 import { useNoteFormatSupport, useWikiNoteAccess } from "./page-mention-access";
 import { changeFolioPlacementRequest, fetchFolioNotes, folioRequest } from "@/lib/folio-client";
+import { folioAudienceLabel, type FolioPlacementConsent } from "@/lib/folio-model";
 import { FolioPlacementConfirm, type FolioPlacementConfirmation } from "./folio-placement-confirm";
 
 const NoteEditor = dynamic(() => import("./note-editor"), { ssr: false, loading: () => <p className="work-muted">Loading editor…</p> });
 type Props = { taskId: string; boardId: string; bucketId: string | null; canEdit: boolean; enabled: boolean };
 const emptyContent: NoteContentInput = { blocks: [], markdown: "", text: "",formatVersion:2 };
-const homeLabel = (note: NoteSummary) => note.folio ? note.folio.audience==='personal'?'Personal · Only you':'Shared · Folio' : note.home.kind === "personal" ? "Personal · Only you" : [note.home.boardTitle, note.home.bucketTitle].filter(Boolean).join(" · ");
+const homeLabel = (note: NoteSummary) => note.folio ? folioAudienceLabel(note.folio.audience) : note.home.kind === "personal" ? "Personal · Only you" : [note.home.boardTitle, note.home.bucketTitle].filter(Boolean).join(" · ");
 
 export function TaskLinkedNotes(props: Props) {
   return props.enabled ? <TaskNotesEditor key={props.taskId} {...props} /> : null;
@@ -189,7 +190,7 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
     else if (detail?.id === id && detail.canEdit) drafts.edit(id, detail.contentVersion, fields);
   };
   const attach = (candidate: NoteSummary, trigger: HTMLElement) => {
-    const apply = async (confirmAudience?: "public") => {
+    const apply = async (confirmAudience?: FolioPlacementConsent) => {
       setBusy(true);
       setError("");
       try {
@@ -197,12 +198,14 @@ function TaskNotesEditor({ taskId, boardId, canEdit }: Props) {
         if (candidate.folio) {
           const target = await folioRequest<{ id: string }>({ action: "taskTarget", taskId });
           const result = await changeFolioPlacementRequest(candidate.id, target.id, true, "task", confirmAudience);
-          if (result.confirmAudience === "public") {
+          const audience = result.confirmAudience;
+          if (audience) {
             setPlacementConfirmation({
-              add: true,
+              audience,
+              boardTitle: result.boardTitle,
               location: "this task",
               returnFocus: () => trigger.isConnected ? trigger : pickerButtonRef.current,
-              commit: () => { void apply("public"); },
+              commit: () => { void apply(audience); },
             });
             return;
           }

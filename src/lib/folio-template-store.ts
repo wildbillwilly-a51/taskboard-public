@@ -14,7 +14,7 @@ import {
   isUuid,
 } from "./notes-model";
 import { assertNoteContentFormat } from "./notes-content-format";
-import { requireFolioSpace } from "./folio-store-access";
+import { requireFolioSpace, loadFolioDocumentGrants, type FolioSpaceRow } from "./folio-store-access";
 import {
   snapshotWikiNote,
   rebuildFolioNoteLinks,
@@ -44,15 +44,17 @@ export async function createTemplateNoteInTransaction(
   const destination = input.destination;
   if (destination !== undefined && destination !== null && !isUuid(destination))
     throw invalidFeature();
+  let target: FolioSpaceRow | undefined;
   if (destination) {
-    const s = await requireFolioSpace(
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('folio-hierarchy',0))");
+    target = await requireFolioSpace(
       client,
       actor,
       destination as string,
       async (id) =>
-        !!(await getBoardAccess(client, actor, id, new Map()))?.canRead,
+        !!(await getBoardAccess(client, actor, id, new Map()))?.canEdit,
     );
-    if (s.inactive) throw invalidFeature("Choose an active destination.");
+    if (target.inactive) throw invalidFeature("Choose an active destination.");
   }
   let title = normalizeNoteTitle(input.title),
     content =
@@ -81,6 +83,14 @@ export async function createTemplateNoteInTransaction(
       ).rowCount
     )
       throw invalidFeature("This template is unavailable.");
+    if (target?.kind !== "personal") {
+      const targetBoard = target?.board_id ?? target?.target_board_id;
+      const sourceGrants = (await loadFolioDocumentGrants(client, [row.id])).get(row.id) ?? [];
+      if (!sourceGrants.some(grant => grant.kind === "shared" ||
+        (targetBoard && grant.boardId === targetBoard))) {
+        throw invalidFeature("Choose Personal or a space on a board that already has access to this template.");
+      }
+    }
     const source = (
       await client.query<{
         content_json: unknown[];

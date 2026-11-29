@@ -1,9 +1,11 @@
 "use client";
 
+import type { FolioPlacementConsent } from "@/lib/folio-model";
 import { FeatureDialog } from "./folio-dialog";
 
 export type FolioPlacementConfirmation = {
-  add: boolean;
+  audience: FolioPlacementConsent;
+  boardTitle?: string;
   location: string;
   returnFocus: () => HTMLElement | null;
   commit: () => void;
@@ -13,17 +15,17 @@ export function FolioPlacementConfirm({ confirmation, onClose }: {
   confirmation: FolioPlacementConfirmation;
   onClose: () => void;
 }) {
-  const { add, location, returnFocus, commit } = confirmation;
+  const { audience, boardTitle, location, returnFocus, commit } = confirmation;
   return (
     <FeatureDialog
-      title={add ? `Show in ${location}?` : `Remove from ${location}?`}
+      title={`Add to ${location}?`}
       onClose={onClose}
       returnFocus={returnFocus}
     >
       <p>
-        {add
+        {audience === "public"
           ? "Everyone signed in to Taskboard will be able to view and edit this note."
-          : "The note will go to Unconnected, where everyone signed in to Taskboard can view and edit it."}
+          : `People with access to ${boardTitle ?? "this board"} will also be able to read this note. Board editors can edit it.`}
       </p>
       <footer>
         <button type="button" className="ui-button ed-button" data-dialog-initial-focus onClick={onClose}>
@@ -33,7 +35,7 @@ export function FolioPlacementConfirm({ confirmation, onClose }: {
           onClose();
           commit();
         }}>
-          {add ? "Show and share" : "Remove and share"}
+          Add and share
         </button>
       </footer>
     </FeatureDialog>

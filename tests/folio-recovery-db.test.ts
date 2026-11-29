@@ -178,12 +178,9 @@ test(
         "last public space removal leaves hidden Personal access intact",
       );
       assert.equal((await getNote(owner, doc.id)).folio?.audience, "personal");
-      await changeFolioConnection(owner, doc.id, personal, false, { confirmAudience: "public" });
-      assert.equal(
-        (await getNote(other, doc.id)).folio?.unconnected,
-        true,
-        "removing the last Personal placement intentionally returns to public Unconnected",
-      );
+      await changeFolioConnection(owner, doc.id, personal, false);
+      assert.equal((await getNote(owner, doc.id)).folio?.unconnected, true);
+      await assert.rejects(getNote(other, doc.id), { name: "NotesNotFoundError" });
     } finally {
       await pool.query(
         "DELETE FROM notes WHERE owner_user_id=ANY($1::uuid[])",

@@ -156,7 +156,8 @@ export async function getNoteRowAccess(
   if (row.folio_kind) {
     if (ownedBoardNotes.getStore()) return { canRead: false, canEdit: false, canManage: false };
     const access = await folioNoteAccess(client, actor, row,
-      async id => Boolean((await getBoardAccess(client, actor, id, cache))?.canRead));
+      async id => Boolean((await getBoardAccess(client, actor, id, cache))?.canRead),
+      async id => Boolean((await getBoardAccess(client, actor, id, cache))?.canEdit));
     return { ...access, canManage: access.canEdit };
   }
   const boardAccess = row.board_id ? await getBoardAccess(client, actor, row.board_id, cache) : null;
@@ -188,6 +189,7 @@ export async function getNoteRowsAccess(
   const folio = ownedBoardNotes.getStore() ? new Map<string, {canRead: boolean; canEdit: boolean}>() : await folioNoteAccessBatch(
     client, actor, rows.filter(row => row.folio_kind),
     async id => Boolean((await getBoardAccess(client, actor, id, cache))?.canRead),
+    async id => Boolean((await getBoardAccess(client, actor, id, cache))?.canEdit),
   );
   for (const row of rows) {
     if (row.folio_kind) {

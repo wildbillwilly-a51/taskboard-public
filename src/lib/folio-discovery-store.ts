@@ -72,8 +72,8 @@ export async function resolveFolioMentions(
 }
 export const invalidFeature = (message = "Invalid Folio request.") =>
   new WikiRuleError("invalid_folio_feature", message, 400);
-export function discoveryAccessSql(actor: string, boards: string, connections = "folio_active_connections") {
-  return `((notes.folio_kind='document' AND ${folioDocumentAccessSql("notes", actor, connections)}) OR
+export function discoveryAccessSql(actor: string, boards: string) {
+  return `((notes.folio_kind='document' AND ${folioDocumentAccessSql("notes", actor, boards)}) OR
  (notes.folio_kind='space_page' AND notes.folio_page_space_id IN(SELECT fs.id FROM folio_spaces fs JOIN folio_space_lifecycle fl ON fl.id=fs.id
  LEFT JOIN tasks ft ON ft.id=fs.task_id WHERE NOT fl.inactive AND
  ((fs.kind='personal' AND fs.owner_user_id=${actor}) OR fs.kind='shared' OR (fs.kind='board' AND fs.board_id=ANY(${boards}::uuid[])) OR (fs.kind='task' AND ft.board_id=ANY(${boards}::uuid[]) AND ft.deleted_at IS NULL)))) OR
@@ -115,7 +115,7 @@ export async function discoverFolio(
         return `$${params.length}`;
       };
     const where = [
-      discoveryAccessSql("$1", "$2", "active_folio_connections"),
+      discoveryAccessSql("$1", "$2"),
       "notes.deleted_at IS NULL",
       "notes.archived_at IS NULL",
     ];

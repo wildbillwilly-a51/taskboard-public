@@ -92,7 +92,7 @@ export async function adoptLegacyFolioNote(
       );
     assertExpectedNoteVersion(expectedVersion, row.content_version);
     const target = await requireFolioSpace(client, actor, spaceId, async (id) =>
-      Boolean((await getBoardAccess(client, actor, id, cache))?.canRead),
+      Boolean((await getBoardAccess(client, actor, id, cache))?.canEdit),
     );
     if (
       target.inactive ||

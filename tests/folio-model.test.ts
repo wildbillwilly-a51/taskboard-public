@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { canReadFolioDocument, defaultFolioPageState, deriveFolioPlacement,
+import { defaultFolioPageState, deriveFolioPlacement, isFolioPlacementConsent,
   folioDescendants, folioNavigationKey, folioSpacePath, normalizeFolioPageState,
   parseFolioNavigation, type FolioSpace } from "../src/lib/folio-model";
 
-test("Folio access follows the full active connection set, including invisible targets", () => {
-  assert.deepEqual(deriveFolioPlacement([]), { audience: "public", unconnected: true });
-  assert.deepEqual(deriveFolioPlacement([{ kind: "personal" }]), { audience: "personal", unconnected: false });
-  for (const kind of ["shared", "board", "task"] as const) {
-    const placement = deriveFolioPlacement([{ kind: "personal" }, { kind }]);
-    assert.deepEqual(placement, { audience: "public", unconnected: false });
-    assert.equal(canReadFolioDocument({ actorId: "outsider", ownerId: "owner", audience: placement.audience }), true);
+test("Folio distinguishes root, Personal, board, and workspace grants", () => {
+  const personal = { kind: "personal", spaceId: "personal-space" } as const;
+  assert.deepEqual(deriveFolioPlacement([{ kind: "shared", spaceId: null }]), { audience: "public", unconnected: true });
+  assert.deepEqual(deriveFolioPlacement([{ kind: "personal", spaceId: null }]), { audience: "personal", unconnected: true });
+  assert.deepEqual(deriveFolioPlacement([personal]), { audience: "personal", unconnected: false });
+  for (const kind of ["board", "task", "shared"] as const) {
+    const placement = deriveFolioPlacement([personal, { kind, spaceId: "placement" }]);
+    assert.deepEqual(placement, { audience: kind === "shared" ? "public" : "board", unconnected: false });
   }
-  assert.equal(canReadFolioDocument({ actorId: "outsider", ownerId: "owner", audience: "personal" }), false);
-  assert.equal(canReadFolioDocument({ actorId: "owner", ownerId: "owner", audience: "personal" }), true);
-  assert.equal(canReadFolioDocument({ actorId: "owner", disabled: true, ownerId: "owner", audience: "public" }), false);
-  assert.equal(canReadFolioDocument({ ownerId: "owner", audience: "public" }), false);
+  assert.equal(deriveFolioPlacement([{ kind: "board", spaceId: "board-space" }, { kind: "shared", spaceId: "shared-space" }]).audience, "public");
+  assert.equal(isFolioPlacementConsent("board:" + randomUUID()), true);
+  assert.equal(isFolioPlacementConsent("board"), false);
 });
 
 test("Space page settings preserve the restorable dynamic list and validate banners", () => {

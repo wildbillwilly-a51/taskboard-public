@@ -47,14 +47,14 @@ test("right-click, ellipsis and keyboard hand text focus to native dialogs and r
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
-test("Connect search receives focus after asynchronous menu navigation", async ({ page }) => {
+test("Add to space search receives focus after asynchronous menu navigation", async ({ page }) => {
   const created = await page.request.post("/api/folio", { data: { action: "createNote" } });
   expect(created.ok()).toBe(true);
   const { note } = await created.json();
   await page.reload();
   const row = page.locator(`[data-note-row="${note.id}"]`);
   await row.getByRole("button").first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Connect to…", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add to space…", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Find a connection", exact: true });
   await expect(search).toBeFocused();
   await page.keyboard.insertText("Personal");

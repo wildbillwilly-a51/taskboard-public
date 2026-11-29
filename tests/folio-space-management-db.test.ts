@@ -84,7 +84,8 @@ test("Folio moves and batch operations preserve hierarchy, access, and atomicity
     assert.equal(await lookup(imported), undefined);
     assert.equal(await lookup(child), undefined);
     assert.equal((await lookup(keep))?.parentId, null);
-    assert.equal((await getNote(other, note.id)).folio?.unconnected, true);
+    assert.equal((await getNote(owner, note.id)).folio?.unconnected, true);
+    await assert.rejects(getNote(other, note.id), NotesNotFoundError);
     await assert.rejects(getNote(owner, page.id), NotesNotFoundError);
   } finally {
     await pool.query("DELETE FROM folio_spaces WHERE owner_user_id=ANY($1::uuid[]) OR created_by_user_id=ANY($1::uuid[])", [actors]);

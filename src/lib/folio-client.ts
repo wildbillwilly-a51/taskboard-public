@@ -1,4 +1,4 @@
-import type { FolioListing, FolioSpace, FolioSpaceKind, FolioView } from "./folio-model";
+import type { FolioListing, FolioPlacementConsent, FolioSpace, FolioSpaceKind, FolioView } from "./folio-model";
 import type { NoteDetail } from "./notes-model";
 import { NoteRequestError, NoteSaveConflictError } from "./notes-client";
 export async function folioRequest<T>(
@@ -54,18 +54,21 @@ export const fetchFolioNotes = (
     undefined,
     signal,
   );
-export const createFolioNoteRequest = async (personalSpaceId?: string) =>
-  (await folioRequest<{ note: NoteDetail }>({}, { action: "createNote", personalSpaceId })).note;
+export const createFolioNoteRequest = async (space?: Pick<FolioSpace, "id" | "kind">) =>
+  (await folioRequest<{ note: NoteDetail }>({}, {
+    action: "createNote",
+    ...(space ? { spaceId: space.id, expectedKind: space.kind } : {}),
+  })).note;
 
 export function changeFolioPlacementRequest(
   noteId: string,
   spaceId: string,
   add: boolean,
   expectedKind: FolioSpaceKind,
-  confirmAudience?: "public",
+  confirmAudience?: FolioPlacementConsent,
 ) {
   return folioRequest<
-    | { note: null; unavailable: false; confirmAudience: "public" }
+    | { note: null; unavailable: false; confirmAudience: FolioPlacementConsent; boardTitle?: string }
     | { note: NoteDetail; unavailable: false; confirmAudience: null }
     | { note: null; unavailable: true; confirmAudience: null }
   >({}, { action: "connect", noteId, spaceId, add, expectedKind, confirmAudience });

@@ -37,9 +37,8 @@ test("deleting legacy and Folio spaces preserves documents, privacy and promoted
     // Deliberately leave the compatibility projection stale after a Notes move.
     await updateNotebook(owner,folder.id,{parentNotebookId:destination.id});
     assert.notEqual((await pool.query("SELECT parent_id FROM folio_spaces WHERE id=$1",[target.id])).rows[0].parent_id,destinationSpace.id);
-    await assert.rejects(manageFolioSpace(owner,target.id,{remove:true}), {code:"folio_audience_confirmation_required"});
     await assert.rejects(getNote(admin,onlyParent.id), NotesNotFoundError);
-    await manageFolioSpace(owner,target.id,{remove:true,confirmAudience:"public"});
+    await manageFolioSpace(owner,target.id,{remove:true});
     const refreshed=await getFolioLibrary(owner);
     assert.equal(refreshed.spaces.some(s=>s.id===target.id),false,"deleted notebook must not resurrect on browse");
     assert.equal(refreshed.spaces.find(s=>s.id===childSpace.id)?.parentId,destinationSpace.id);
@@ -51,7 +50,8 @@ test("deleting legacy and Folio spaces preserves documents, privacy and promoted
     await assert.rejects(getNote(admin,legacy.id),e=>e instanceof NotesNotFoundError);
     await assert.rejects(getNoteAttachmentDownload(admin,legacy.id,files[0].id),e=>e instanceof NotesNotFoundError);
     assert.equal((await getNote(owner,connected.id)).folio?.connections[0].id,folioChild.id);
-    assert.equal((await getNote(admin,onlyParent.id)).folio?.unconnected,true);
+    assert.equal((await getNote(owner,onlyParent.id)).folio?.unconnected,true);
+    await assert.rejects(getNote(admin,onlyParent.id),NotesNotFoundError);
     await assert.rejects(getNote(owner,page.id),e=>e instanceof NotesNotFoundError);
 
     const parent=await createFolioSpace(owner,{title:"Shared parent",parentId:null,personal:false});shared.push(parent.id);
