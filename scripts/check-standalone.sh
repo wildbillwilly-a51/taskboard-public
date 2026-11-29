@@ -57,6 +57,13 @@ start_app() {
     echo "Expected image $image_id but found $running_image." >&2
     exit 1
   fi
+  docker run --rm --network none --entrypoint sh "$image_id" -ec '
+    test -d /app/.next/static
+    test -f /app/server.js
+    for path in /app/.git /app/.env /app/.env.local /app/.env.production /app/tests /app/test-artifacts; do
+      test ! -e "$path"
+    done
+  '
   echo "Running image $image_id."
 }
 
@@ -73,6 +80,17 @@ function_privileges() {
                 WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND p.prosecdef ORDER BY 1"
+}
+
+folio_privileges() {
+  compose exec -T db psql -X -A -t -v ON_ERROR_STOP=1 -U taskboard taskboard \
+    -c "SELECT c.relname, c.relkind, pg_get_userbyid(c.relowner), COALESCE(c.relacl::text, '<default>')
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname IN ('notes', 'folio_connections', 'folio_document_grants') ORDER BY 1"
+  compose exec -T db psql -X -A -t -v ON_ERROR_STOP=1 -U taskboard taskboard \
+    -c "SELECT p.oid::regprocedure::text, pg_get_userbyid(p.proowner), COALESCE(p.proacl::text, '<default>')
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'folio_record_placement_scope' ORDER BY 1"
 }
 
 if [[ -n "$previous" ]]; then
@@ -101,6 +119,7 @@ fi
 if [[ "$restore" == true ]]; then
   compose stop app
   function_privileges > "$scratch/permissions.before"
+  folio_privileges > "$scratch/folio-permissions.before"
   test -s "$scratch/permissions.before"
   if grep -E '\|t$' "$scratch/permissions.before"; then
     echo "A public schema SECURITY DEFINER function grants execution to PUBLIC." >&2
@@ -114,7 +133,9 @@ if [[ "$restore" == true ]]; then
   compose run --rm --no-deps -T --entrypoint tar app -xzf - -C /app/uploads < "$scratch/uploads.tar.gz"
   compose up -d --wait --wait-timeout 120
   function_privileges > "$scratch/permissions.after"
+  folio_privileges > "$scratch/folio-permissions.after"
   diff -u "$scratch/permissions.before" "$scratch/permissions.after"
+  diff -u "$scratch/folio-permissions.before" "$scratch/folio-permissions.after"
   fixture verify
-  echo "Backup restored into empty volumes with function permissions preserved."
+  echo "Backup restored into empty volumes with database permissions preserved."
 fi

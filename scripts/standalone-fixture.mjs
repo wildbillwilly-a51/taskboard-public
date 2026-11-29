@@ -13,6 +13,11 @@ const admin = "release-check-admin";
 const outsider = "release-check-outsider";
 const title = "Release check task";
 const note = "Release check working note";
+const folioTitles = {
+  root: "Release check root Folio note",
+  personal: "Release check Personal Folio note",
+  task: "Release check task Folio note",
+};
 const filename = "release-check.png";
 const bytes = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9KsAAAAASUVORK5CYII=",
@@ -20,6 +25,7 @@ const bytes = Buffer.from(
 );
 
 const health = await json("/api/health");
+const hasFolioGrants = health.schemaLevel >= "0026_folio_document_grants";
 assert.equal(health.schemaReady, true, "The required database schema must be ready.");
 assert.equal(health.schemaLevel, health.requiredSchemaLevel, "All required migrations must be applied.");
 
@@ -72,7 +78,22 @@ if (mode === "seed") {
   const uploaded = await json(taskPath + "/attachments", { cookie, form });
   const file = findTask(uploaded.board, taskId).attachments.find((item) => item.originalName === filename);
   assert.ok(file?.id, "The upload must appear on the task.");
-  fixture = { boardId, taskId, fileId: file.id, schemaLevel: health.schemaLevel, adminName };
+  const { rootSpaceId } = await json("/api/folio", { cookie });
+  const { id: taskSpaceId } = await json("/api/folio?action=taskTarget&taskId=" + taskId, { cookie });
+  const folio = {};
+  for (const [kind, title] of Object.entries(folioTitles)) {
+    const { note } = await json("/api/folio", {
+      cookie,
+      data: { action: "createNote", title, ...(kind === "personal" ? { personalSpaceId: rootSpaceId } : {}) },
+    });
+    folio[kind] = note.id;
+    if (kind === "task") {
+      await json("/api/folio", { cookie, data: {
+        action: "connect", noteId: note.id, spaceId: taskSpaceId, add: true, expectedKind: "task",
+      } });
+    }
+  }
+  fixture = { boardId, taskId, fileId: file.id, schemaLevel: health.schemaLevel, adminName, taskSpaceId, folio };
   await writeFile(fixturePath, JSON.stringify(fixture), { mode: 0o600 });
 } else {
   fixture = JSON.parse(await readFile(fixturePath, "utf8"));
@@ -101,6 +122,26 @@ for (const path of [boardPath, attachmentPath]) {
   const denied = await request(path, { cookie: outsiderCookie, expected: [403, 404] });
   await denied.body?.cancel();
 }
+for (const [kind, title] of Object.entries(folioTitles)) {
+  const path = "/api/notes/" + fixture.folio[kind];
+  assert.equal((await json(path, { cookie })).note.title, title);
+  const visibleToOutsider = kind === "root" || (kind === "task" && !hasFolioGrants);
+  const result = await request(path, { cookie: outsiderCookie, expected: visibleToOutsider ? [200] : [404] });
+  await result.body?.cancel();
+}
+if (hasFolioGrants) {
+  const { note: detached } = await json("/api/folio", { cookie, data: {
+    action: "createNote", title: "Release check removed placement", spaceId: fixture.taskSpaceId, expectedKind: "task",
+  } });
+  const { note } = await json("/api/folio", { cookie, data: {
+    action: "connect", noteId: detached.id, spaceId: fixture.taskSpaceId, add: false, expectedKind: "task",
+  } });
+  assert.equal(note.folio.audience, "personal");
+  assert.equal(note.folio.unconnected, true);
+  const denied = await request("/api/notes/" + detached.id, { cookie: outsiderCookie, expected: [404] });
+  await denied.body?.cancel();
+}
+console.log("Verified Folio root, Personal and task audiences at schema " + health.schemaLevel + ".");
 console.log("Verified local sign-in, team isolation, task, working note, and attachment at schema "
   + health.schemaLevel + " (fixture schema " + fixture.schemaLevel + ").");
 

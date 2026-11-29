@@ -9,13 +9,17 @@ Use Docker and the Docker Compose plugin to install the app and PostgreSQL on
 one machine. See the [standalone install guide](docs/standalone-install.md) for
 first-run setup and persistent storage.
 
-## Invited beta
+## Community beta
 
-For beta testing, check out the `v0.1.0-beta.1` tag before following the install
-guide. Start with a fresh database and disposable test data. Try local accounts,
-team access, boards, attachments, and Folio. Everyone signed in can read and edit
-notes created in Home or Unconnected and Personal notes explicitly shared
-outside Personal.
+Check out the tag listed in the [beta release notes](https://github.com/wildbillwilly-a51/taskboard-public/releases)
+before following the install guide. Start with disposable test data and try
+local accounts, team access, boards, attachments, and Folio.
+
+Root notes and notes in ordinary shared spaces are available to everyone signed
+in. Personal-only notes are private to their owner. Board and task spaces use
+the board's permissions. **Add to space** asks for confirmation before it gives
+more people access. A note can keep its privacy when a placement is removed,
+even if it now appears in Unconnected.
 
 Keep the local administrator password in a password manager. Local password
 reset and change are unavailable. This beta focuses on local sign-in. OpenID
