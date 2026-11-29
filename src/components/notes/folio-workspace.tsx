@@ -1315,7 +1315,8 @@ export function FolioWorkspace({
         }
       }}><MoreHorizontal size={16} /></button>
   );
-  const noteLinks = (
+  const spacePageState = page ? note?.folio?.pageState : undefined;
+  const noteLinks = spacePageState ? (
     <div className={styles.pageList}>
       <header>
         <h3>Notes in this space</h3>
@@ -1326,9 +1327,9 @@ export function FolioWorkspace({
               onClick={() =>
                 void run(() =>
                   updatePage({
-                    ...note!.folio!.pageState,
+                    ...spacePageState,
                     notesListPosition:
-                      note!.folio!.pageState.notesListPosition === "after"
+                      spacePageState.notesListPosition === "after"
                         ? "before"
                         : "after",
                   }),
@@ -1336,7 +1337,7 @@ export function FolioWorkspace({
               }
             >
               Move{" "}
-              {note!.folio!.pageState.notesListPosition === "after"
+              {spacePageState.notesListPosition === "after"
                 ? "above"
                 : "below"}
             </button>
@@ -1346,7 +1347,7 @@ export function FolioWorkspace({
               onClick={() =>
                 void run(() =>
                   updatePage({
-                    ...note!.folio!.pageState,
+                    ...spacePageState,
                     notesListVisible: false,
                   }),
                 )
@@ -1401,7 +1402,7 @@ export function FolioWorkspace({
         </button>
       ) : null}
     </div>
-  );
+  ) : null;
   async function loadMore() {
     await run(async () => {
       const result = await fetchFolioNotes(listingView, query, notes.length);

@@ -31,21 +31,26 @@ export function usePopoverOutsideDismiss(
   }, [enabled, ref, anchor]);
 }
 
+const modalSurfaces = new Set<HTMLDialogElement>();
+
 // Capture outside gestures before the workspace's dismissal listener. Native
 // dialog backdrops do not receive clicks in a reserved scrollbar gutter.
 export function useModalOutsideDismiss(ref: RefObject<HTMLDialogElement | null>, close: () => void, enabled = true) {
   const latest = useRef(close);
   useEffect(() => { latest.current = close; }, [close]);
   useEffect(() => {
-    if (!enabled) return;
+    const dialog = ref.current;
+    if (!enabled || !dialog) return;
+    modalSurfaces.add(dialog);
     const focusedModal = () => document.activeElement?.closest("dialog:modal") ?? null;
+    const latestModal = () => [...modalSurfaces].findLast(surface => surface.matches(":modal"));
     let pointerModal: Element | null = null;
     const outside = (event: MouseEvent, gestureModal: Element | null) => {
       const element = ref.current;
       if (!element?.matches(":modal")) return false;
       const target = event.target;
       const hitModal = target instanceof Element ? target.closest("dialog:modal") : null;
-      const activeModal = hitModal ?? gestureModal ?? focusedModal();
+      const activeModal = hitModal ?? gestureModal ?? focusedModal() ?? latestModal();
       if (activeModal && activeModal !== element) return false;
       const rect = element.getBoundingClientRect();
       return !(target instanceof Node && element.contains(target)) || target === element &&
@@ -53,7 +58,7 @@ export function useModalOutsideDismiss(ref: RefObject<HTMLDialogElement | null>,
     };
     const pointerDown = (event: PointerEvent) => {
       // A click in the scrollbar gutter can blur the dialog before click fires.
-      pointerModal = focusedModal();
+      pointerModal = focusedModal() ?? latestModal() ?? null;
       if (outside(event, pointerModal)) event.stopPropagation();
     };
     const click = (event: MouseEvent) => {
@@ -64,6 +69,10 @@ export function useModalOutsideDismiss(ref: RefObject<HTMLDialogElement | null>,
     };
     document.addEventListener("pointerdown", pointerDown, true);
     document.addEventListener("click", click, true);
-    return () => { document.removeEventListener("pointerdown", pointerDown, true); document.removeEventListener("click", click, true); };
+    return () => {
+      modalSurfaces.delete(dialog);
+      document.removeEventListener("pointerdown", pointerDown, true);
+      document.removeEventListener("click", click, true);
+    };
   }, [enabled, ref]);
 }
